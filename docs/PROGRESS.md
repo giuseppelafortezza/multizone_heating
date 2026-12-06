@@ -2,8 +2,8 @@
 
 | Fase | Contenuto | Stato |
 |---|---|---|
-| 0 | Scheletro repo, REQUIREMENTS, PROGRESS, `.clinerules`, manifest, hacs.json, CI | ✅ Completata — in attesa di approvazione |
-| 1 | Config flow, subentries zone e mansarda, options, traduzioni | ⏳ Da fare |
+| 0 | Scheletro repo, REQUIREMENTS, PROGRESS, `.clinerules`, manifest, hacs.json, CI | ✅ Completata (commit `1a6bbc5`) |
+| 1 | Config flow, subentries zone e mansarda, options, traduzioni | ✅ Completata — in attesa di approvazione |
 | 2 | `engine.py` + test | ⏳ Da fare |
 | 3 | `controller.py` | ⏳ Da fare |
 | 4 | Entità | ⏳ Da fare |
@@ -47,6 +47,48 @@
 
 ### Problemi aperti
 1. **Segnaposto `OWNER`** in `manifest.json` (`codeowners`, `documentation`, `issue_tracker`) e in `LICENSE`: da sostituire con username e repository reali **prima del primo push**, altrimenti i link e i codeowner non sono validi.
-2. **Versione di HA nei test locali**: `pytest-homeassistant-custom-component` 0.13.375 installa `homeassistant` **2026.10.4**, non la 2026.12. Non ho potuto verificare se esiste un plugin per la 2026.12 compatibile con Python 3.14 (il dry-run di `uv` richiede approvazione). Non blocca la Fase 0; da riverificare in Fase 1, dove le API dei subentries vanno testate sull'ultima versione.
+2. ~~**Versione di HA nei test locali**~~ → risolto in Fase 1 (vedi sotto).
 3. **Azione HACS dopo il Marketplace integrato (HA 2026.11)**: non ho trovato documentazione ufficiale che confermi che `hacs/action` sia ancora il validatore di riferimento. Controllare l'esito del job al primo push.
 4. **Release**: ogni release GitHub deve includere `hacs.json` (requisito 10.5).
+
+---
+
+## Fase 1 — Config flow, subentries, options, traduzioni
+
+### Fatto
+- `const.py`: tipi di subentry (`zone`, `attic`), tutte le chiavi `CONF_*`, intervalli min/max/passo dei campi, servizi notify esclusi dall'elenco.
+- `config_flow.py` (riscritto):
+  - `MultizoneHeatingConfigFlow`: prima installazione in 3 passi (`user` = Generale → `energy` → `notifications`); `data` vuoto, tutte le impostazioni in `entry.options`; istanza singola tramite `single_config_entry` del manifest.
+  - `MultizoneHeatingOptionsFlow`: menu con 3 pagine (Generale, Energia/FV, Notifiche). Ogni pagina sostituisce **solo le proprie chiavi**, quindi un campo opzionale svuotato (es. meteo) viene rimosso davvero.
+  - `ZoneSubentryFlow` (`user`, `reconfigure`): nome = titolo del subentry, `unique_id` = entità climate.
+  - `AtticSubentryFlow` (`user`, `reconfigure`): al massimo una; nome suggerito "Mansarda"/"Attic" secondo la lingua di HA; `unique_id` fisso `attic`.
+  - Schemi condivisi tra prima installazione, opzioni e riconfigurazione.
+- Validazioni:
+  - Energia: isteresi boost < soglia boost (`hysteresis_too_large`).
+  - Notifiche: servizi nella forma `notify.nome` (`invalid_notify_service`); l'elenco propone i servizi `notify.*` presenti (esclusi `send_message` e `persistent_notification`) e accetta valori scritti a mano; entità `notify` a scelta multipla.
+  - Zona: `Tmin < Tboost < Tmax`; climate, ingresso e uscita non usati da altre zone o dalla mansarda (`entity_in_use`); uscita diversa dall'Attuatore valvole; climate già configurato in "Aggiungi zona" → abort `already_configured`.
+  - Mansarda: da 1 a 3 climate distinti (`invalid_thermostat_count`), non usati dalle zone; seconda mansarda → abort `attic_already_configured`.
+- `__init__.py`: update listener che ricarica l'integrazione a ogni modifica di opzioni o subentry (aggiunta, riconfigurazione, rimozione).
+- `strings.json`, `translations/en.json`, `translations/it.json`: sezioni `config`, `options`, `config_subentries` (zona, mansarda) con `data_description` per ogni campo.
+- Test: `tests/conftest.py` (fixture con e senza mansarda), `tests/test_config_flow.py` (15 test), `tests/test_init.py` aggiornato.
+
+### Verifiche
+- `.venv/bin/ruff check .` → pulito; `.venv/bin/ruff format --check .` → pulito.
+- `.venv/bin/pytest` → **17 passed**.
+
+### Decisioni prese
+- **Probatio al posto di voluptuous**: da HA 2026.9 la validazione degli schemi usa Probatio (stessa API; `import voluptuous` è solo un alias). Le integrazioni core importano `probatio` direttamente e la nostra versione minima è 2026.12, quindi il codice usa `import probatio`. Nessun requisito aggiuntivo nel manifest (è una dipendenza di HA).
+- **Un solo meccanismo di ricarica**: update listener. Per questo i flow non usano `OptionsFlowWithReload` né `async_update_reload_and_abort` (HA lo vieta insieme agli update listener); i subentry usano `async_update_and_abort`.
+- **Impostazioni principali in `options`** (menu Opzioni), non nella riconfigurazione della voce principale.
+- **Finecorsa condivisibile** tra zone (due zone possono avere la stessa valvola); climate, ingresso e uscita no.
+- **Text 200**: selettore su domini `text` e `sensor` (l'integrazione Shelly può esporlo in entrambi i modi).
+- **Sensore di rete**: selettore `sensor` con device class `power`; la conversione W/kW è demandata al controller (Fase 3/5).
+- Problema aperto 2 della Fase 0 chiuso: non esiste ancora `pytest-homeassistant-custom-component` per HA 2026.12 (ultima 0.13.375 → HA 2026.10.4). Le API usate (`ConfigSubentryFlow`, `async_get_supported_subentry_types`, `_get_reconfigure_subentry`, `async_update_and_abort`, Probatio) sono presenti e verificate nel codice di HA 2026.10.4.
+
+### Cosa resta
+- Fase 2: `engine.py` (logica pura sezione 4) + test.
+
+### Problemi aperti
+1. Segnaposto `OWNER` (Fase 0, punto 1) ancora da sostituire prima del primo push.
+2. Test su HA 2026.10.4 invece di 2026.12: quando uscirà il plugin di test per la 2026.12, aggiornare `requirements_test.txt` e rieseguire i test.
+3. Azione HACS dopo il Marketplace (Fase 0, punto 3): da controllare al primo push.

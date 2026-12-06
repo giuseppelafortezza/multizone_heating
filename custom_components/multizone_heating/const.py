@@ -9,6 +9,50 @@ DOMAIN: Final = "multizone_heating"
 
 LOGGER: Final = logging.getLogger(__package__)
 
+# Config subentry types (REQUIREMENTS section 6)
+SUBENTRY_ZONE: Final = "zone"
+SUBENTRY_ATTIC: Final = "attic"
+ATTIC_UNIQUE_ID: Final = "attic"
+
+# Configuration keys — General (entry options)
+CONF_VALVE_ACTUATOR: Final = "valve_actuator"
+CONF_CYCLE_SECONDS: Final = "cycle_seconds"
+CONF_MIN_RUN_MINUTES: Final = "min_run_minutes"
+CONF_ENGAGE_THRESHOLD: Final = "engage_threshold"
+CONF_RELEASE_THRESHOLD: Final = "release_threshold"
+
+# Configuration keys — Energy / PV (entry options)
+CONF_GRID_SENSOR: Final = "grid_sensor"
+CONF_GRID_INVERT: Final = "grid_invert_sign"
+CONF_HEAT_PUMP_POWER: Final = "heat_pump_power"
+CONF_BOOST_THRESHOLD: Final = "boost_threshold"
+CONF_BOOST_HYSTERESIS: Final = "boost_hysteresis"
+CONF_FILTER_TAU: Final = "filter_tau"
+CONF_BOOST_START_DELAY: Final = "boost_start_delay"
+CONF_BOOST_STOP_DELAY: Final = "boost_stop_delay"
+CONF_WEATHER: Final = "weather_entity"
+CONF_CLOUD_THRESHOLD: Final = "cloud_threshold"
+CONF_USE_SUNSET: Final = "use_sunset"
+
+# Configuration keys — Notifications (entry options, REQUIREMENTS 10.4)
+CONF_NOTIFY_SERVICES: Final = "notify_services"
+CONF_NOTIFY_ENTITIES: Final = "notify_entities"
+CONF_NOTIFY_REPEAT: Final = "notify_repeat"
+
+# Configuration keys — Zone subentry ("name" is homeassistant.const.CONF_NAME)
+CONF_CLIMATE: Final = "climate_entity"
+CONF_INPUT: Final = "input_entity"
+CONF_OUTPUT: Final = "output_entity"
+CONF_LIMIT_SWITCH: Final = "limit_switch_entity"
+CONF_STATUS_TEXT: Final = "status_text_entity"
+CONF_DELTA: Final = "delta"
+CONF_TMIN: Final = "tmin"
+CONF_TMAX: Final = "tmax"
+CONF_TBOOST: Final = "tboost"
+
+# Configuration keys — Attic subentry (also uses CONF_LIMIT_SWITCH)
+CONF_ATTIC_CLIMATES: Final = "climate_entities"
+
 # General (REQUIREMENTS sections 4, 6)
 DEFAULT_CYCLE_SECONDS: Final = 60
 DEFAULT_MIN_RUN_MINUTES: Final = 60
@@ -47,3 +91,20 @@ DEFAULT_NO_HEAT_TIMEOUT_MINUTES: Final = 60
 
 # Notifications (REQUIREMENTS section 6)
 DEFAULT_NOTIFY_REPEAT_MINUTES: Final = 30
+
+# Input ranges for the UI (min, max, step)
+RANGE_CYCLE_SECONDS: Final = (10, 600, 1)
+RANGE_MIN_RUN_MINUTES: Final = (0, 240, 1)
+RANGE_THRESHOLD: Final = (0.0, 2.0, 0.1)  # engage / release, °C
+RANGE_HEAT_PUMP_POWER: Final = (0.1, 20.0, 0.01)  # kW
+RANGE_BOOST_THRESHOLD: Final = (0.1, 20.0, 0.1)  # kW
+RANGE_BOOST_HYSTERESIS: Final = (0.0, 5.0, 0.1)  # kW
+RANGE_FILTER_TAU: Final = (1, 120, 1)  # min
+RANGE_BOOST_DELAY: Final = (0, 120, 1)  # min
+RANGE_PERCENT: Final = (0, 100, 1)
+RANGE_ZONE_DELTA: Final = (0.1, 5.0, 0.1)  # °C
+RANGE_ZONE_TEMPERATURE: Final = (0.0, 40.0, 0.5)  # Tmin / Tmax / Tboost, °C
+RANGE_NOTIFY_REPEAT: Final = (1, 1440, 1)  # min
+
+# Legacy notify services that are not user targets (REQUIREMENTS 10.4)
+NOTIFY_EXCLUDED_SERVICES: Final = frozenset({"send_message", "persistent_notification"})

@@ -2,12 +2,269 @@
   "config": {
     "step": {
       "user": {
-        "title": "Multizone Heating",
-        "description": "Set up the Multizone Heating supervisor."
+        "title": "General",
+        "description": "Multizone Heating supervisor: general settings (1/3). Zones and attic are added afterwards from the integration page.",
+        "data": {
+          "valve_actuator": "Valve actuator",
+          "cycle_seconds": "Cycle duration",
+          "min_run_minutes": "Minimum run time",
+          "engage_threshold": "Aggregation engage threshold",
+          "release_threshold": "Aggregation release threshold"
+        },
+        "data_description": {
+          "valve_actuator": "Output (switch) of the TA1 Shelly 1 Mini (.211) that turns the heat pump on. It is only read, never commanded.",
+          "cycle_seconds": "How often the control logic runs.",
+          "min_run_minutes": "Once the heat pump starts, the zones active during the run stay forced for at least this time.",
+          "engage_threshold": "Aggregation starts when a calling zone reaches its setpoint minus this value.",
+          "release_threshold": "A zone forced by aggregation is released at its setpoint plus this value, after the minimum run time."
+        }
+      },
+      "energy": {
+        "title": "Energy / PV",
+        "description": "Photovoltaic boost settings (2/3).",
+        "data": {
+          "grid_sensor": "Grid exchange sensor",
+          "grid_invert_sign": "Invert sign",
+          "heat_pump_power": "Heat pump power",
+          "boost_threshold": "Boost threshold",
+          "boost_hysteresis": "Boost hysteresis",
+          "filter_tau": "Filter time constant",
+          "boost_start_delay": "Boost start delay",
+          "boost_stop_delay": "Boost stop delay",
+          "weather_entity": "Weather",
+          "cloud_threshold": "Cloud coverage threshold",
+          "use_sunset": "Use sunset"
+        },
+        "data_description": {
+          "grid_sensor": "Power sensor of the household grid exchange (positive = import, negative = export; W or kW). Optional: without it the PV boost is disabled.",
+          "grid_invert_sign": "Enable if your sensor is positive when exporting.",
+          "heat_pump_power": "Nominal electrical power of the heat pump, used to estimate the surplus while it runs.",
+          "boost_threshold": "Filtered surplus needed to start the PV boost.",
+          "boost_hysteresis": "The boost ends when the filtered surplus drops below the threshold minus this value. Must be lower than the threshold.",
+          "filter_tau": "Time constant of the exponential filter applied to the surplus.",
+          "boost_start_delay": "How long the filtered surplus must stay above the threshold before the boost starts.",
+          "boost_stop_delay": "How long the filtered surplus must stay below the threshold minus the hysteresis before the boost ends.",
+          "weather_entity": "Optional weather entity with hourly forecasts, used to avoid starting the heat pump for a boost when it is cloudy.",
+          "cloud_threshold": "If the forecast cloud coverage for the next hour is above this value, the boost does not start the heat pump.",
+          "use_sunset": "Do not start the heat pump for a boost if sunset is closer than the minimum run time."
+        }
+      },
+      "notifications": {
+        "title": "Notifications",
+        "description": "Notification targets (3/3). Notifications can be switched on and off later with the integration switches.",
+        "data": {
+          "notify_services": "Notify actions",
+          "notify_entities": "Notify entities",
+          "notify_repeat": "Repeat interval"
+        },
+        "data_description": {
+          "notify_services": "Legacy notify actions, for example notify.mobile_app_phone. You can also type a name.",
+          "notify_entities": "Notify entities, used with the notify.send_message action.",
+          "notify_repeat": "Minimum time before the same anomaly is notified again."
+        }
       }
+    },
+    "error": {
+      "hysteresis_too_large": "The hysteresis must be lower than the boost threshold.",
+      "invalid_notify_service": "Notify actions must have the form notify.name (lowercase letters, digits and underscores)."
     },
     "abort": {
       "single_instance_allowed": "Already configured. Only a single configuration possible."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Multizone Heating",
+        "description": "Choose the section to edit. Zones and attic are edited from their own entries on the integration page.",
+        "menu_options": {
+          "general": "General",
+          "energy": "Energy / PV",
+          "notifications": "Notifications"
+        }
+      },
+      "general": {
+        "title": "General",
+        "data": {
+          "valve_actuator": "Valve actuator",
+          "cycle_seconds": "Cycle duration",
+          "min_run_minutes": "Minimum run time",
+          "engage_threshold": "Aggregation engage threshold",
+          "release_threshold": "Aggregation release threshold"
+        },
+        "data_description": {
+          "valve_actuator": "Output (switch) of the TA1 Shelly 1 Mini (.211) that turns the heat pump on. It is only read, never commanded.",
+          "cycle_seconds": "How often the control logic runs.",
+          "min_run_minutes": "Once the heat pump starts, the zones active during the run stay forced for at least this time.",
+          "engage_threshold": "Aggregation starts when a calling zone reaches its setpoint minus this value.",
+          "release_threshold": "A zone forced by aggregation is released at its setpoint plus this value, after the minimum run time."
+        }
+      },
+      "energy": {
+        "title": "Energy / PV",
+        "data": {
+          "grid_sensor": "Grid exchange sensor",
+          "grid_invert_sign": "Invert sign",
+          "heat_pump_power": "Heat pump power",
+          "boost_threshold": "Boost threshold",
+          "boost_hysteresis": "Boost hysteresis",
+          "filter_tau": "Filter time constant",
+          "boost_start_delay": "Boost start delay",
+          "boost_stop_delay": "Boost stop delay",
+          "weather_entity": "Weather",
+          "cloud_threshold": "Cloud coverage threshold",
+          "use_sunset": "Use sunset"
+        },
+        "data_description": {
+          "grid_sensor": "Power sensor of the household grid exchange (positive = import, negative = export; W or kW). Optional: without it the PV boost is disabled.",
+          "grid_invert_sign": "Enable if your sensor is positive when exporting.",
+          "heat_pump_power": "Nominal electrical power of the heat pump, used to estimate the surplus while it runs.",
+          "boost_threshold": "Filtered surplus needed to start the PV boost.",
+          "boost_hysteresis": "The boost ends when the filtered surplus drops below the threshold minus this value. Must be lower than the threshold.",
+          "filter_tau": "Time constant of the exponential filter applied to the surplus.",
+          "boost_start_delay": "How long the filtered surplus must stay above the threshold before the boost starts.",
+          "boost_stop_delay": "How long the filtered surplus must stay below the threshold minus the hysteresis before the boost ends.",
+          "weather_entity": "Optional weather entity with hourly forecasts, used to avoid starting the heat pump for a boost when it is cloudy.",
+          "cloud_threshold": "If the forecast cloud coverage for the next hour is above this value, the boost does not start the heat pump.",
+          "use_sunset": "Do not start the heat pump for a boost if sunset is closer than the minimum run time."
+        }
+      },
+      "notifications": {
+        "title": "Notifications",
+        "data": {
+          "notify_services": "Notify actions",
+          "notify_entities": "Notify entities",
+          "notify_repeat": "Repeat interval"
+        },
+        "data_description": {
+          "notify_services": "Legacy notify actions, for example notify.mobile_app_phone. You can also type a name.",
+          "notify_entities": "Notify entities, used with the notify.send_message action.",
+          "notify_repeat": "Minimum time before the same anomaly is notified again."
+        }
+      }
+    },
+    "error": {
+      "hysteresis_too_large": "The hysteresis must be lower than the boost threshold.",
+      "invalid_notify_service": "Notify actions must have the form notify.name (lowercase letters, digits and underscores)."
+    }
+  },
+  "config_subentries": {
+    "zone": {
+      "entry_type": "Zone",
+      "initiate_flow": {
+        "user": "Add zone",
+        "reconfigure": "Reconfigure zone"
+      },
+      "step": {
+        "user": {
+          "title": "Add zone",
+          "description": "A controllable zone: WT410 thermostat, Shelly 1 Mini and valve.",
+          "data": {
+            "name": "Name",
+            "climate_entity": "Thermostat",
+            "input_entity": "Thermostat input",
+            "output_entity": "Forcing output",
+            "limit_switch_entity": "Valve limit switch",
+            "status_text_entity": "Valve status (Text 200)",
+            "delta": "Boost re-entry delta",
+            "tmin": "Minimum temperature",
+            "tmax": "Maximum temperature",
+            "tboost": "Boost temperature"
+          },
+          "data_description": {
+            "name": "Zone name, for example Living.",
+            "climate_entity": "Climate entity of the zone thermostat (Avatto WT410).",
+            "input_entity": "Input of the zone Shelly 1 Mini (thermostat contact, natural demand).",
+            "output_entity": "Output of the zone Shelly 1 Mini, used by the integration to force the zone. It must not be used by anything else.",
+            "limit_switch_entity": "Binary sensor of the valve limit switch (Shelly 2PM).",
+            "status_text_entity": "Optional: Text 200 virtual component with the valve status written by TA1.",
+            "delta": "After leaving the boost at the boost temperature, the zone re-enters only below the boost temperature minus this value.",
+            "tmin": "Below this temperature an anomaly is notified (no frost protection).",
+            "tmax": "Safety limit: the zone is never forced at or above this temperature.",
+            "tboost": "Target temperature of the zone during the PV boost. Must be between the minimum and maximum temperature."
+          }
+        },
+        "reconfigure": {
+          "title": "Reconfigure zone",
+          "description": "A controllable zone: WT410 thermostat, Shelly 1 Mini and valve.",
+          "data": {
+            "name": "Name",
+            "climate_entity": "Thermostat",
+            "input_entity": "Thermostat input",
+            "output_entity": "Forcing output",
+            "limit_switch_entity": "Valve limit switch",
+            "status_text_entity": "Valve status (Text 200)",
+            "delta": "Boost re-entry delta",
+            "tmin": "Minimum temperature",
+            "tmax": "Maximum temperature",
+            "tboost": "Boost temperature"
+          },
+          "data_description": {
+            "name": "Zone name, for example Living.",
+            "climate_entity": "Climate entity of the zone thermostat (Avatto WT410).",
+            "input_entity": "Input of the zone Shelly 1 Mini (thermostat contact, natural demand).",
+            "output_entity": "Output of the zone Shelly 1 Mini, used by the integration to force the zone. It must not be used by anything else.",
+            "limit_switch_entity": "Binary sensor of the valve limit switch (Shelly 2PM).",
+            "status_text_entity": "Optional: Text 200 virtual component with the valve status written by TA1.",
+            "delta": "After leaving the boost at the boost temperature, the zone re-enters only below the boost temperature minus this value.",
+            "tmin": "Below this temperature an anomaly is notified (no frost protection).",
+            "tmax": "Safety limit: the zone is never forced at or above this temperature.",
+            "tboost": "Target temperature of the zone during the PV boost. Must be between the minimum and maximum temperature."
+          }
+        }
+      },
+      "error": {
+        "entity_in_use": "This entity is already used by another zone or by the attic.",
+        "output_is_valve_actuator": "The forcing output cannot be the valve actuator.",
+        "invalid_temperature_order": "Temperatures must satisfy: minimum < boost < maximum."
+      },
+      "abort": {
+        "already_configured": "A zone with this thermostat is already configured."
+      }
+    },
+    "attic": {
+      "entry_type": "Attic",
+      "initiate_flow": {
+        "user": "Add attic",
+        "reconfigure": "Reconfigure attic"
+      },
+      "step": {
+        "user": {
+          "title": "Add attic",
+          "description": "Fan coil with AirLeaf thermostats. The integration cannot force it: it is used only for system status, minimum run time and estimates.",
+          "data": {
+            "name": "Name",
+            "climate_entities": "AirLeaf thermostats",
+            "limit_switch_entity": "Demand limit switch"
+          },
+          "data_description": {
+            "name": "Attic name.",
+            "climate_entities": "From 1 to 3 climate entities (Innova AirLeaf).",
+            "limit_switch_entity": "Binary sensor of the channel 1 limit switch of the Shelly 2PM .204."
+          }
+        },
+        "reconfigure": {
+          "title": "Reconfigure attic",
+          "description": "Fan coil with AirLeaf thermostats. The integration cannot force it: it is used only for system status, minimum run time and estimates.",
+          "data": {
+            "name": "Name",
+            "climate_entities": "AirLeaf thermostats",
+            "limit_switch_entity": "Demand limit switch"
+          },
+          "data_description": {
+            "name": "Attic name.",
+            "climate_entities": "From 1 to 3 climate entities (Innova AirLeaf).",
+            "limit_switch_entity": "Binary sensor of the channel 1 limit switch of the Shelly 2PM .204."
+          }
+        }
+      },
+      "error": {
+        "invalid_thermostat_count": "Select from 1 to 3 different thermostats.",
+        "entity_in_use": "One of these thermostats is already used by a zone."
+      },
+      "abort": {
+        "attic_already_configured": "The attic is already configured. Use Reconfigure to change it."
+      }
     }
   }
 }

@@ -2,12 +2,269 @@
   "config": {
     "step": {
       "user": {
-        "title": "Multizone Heating",
-        "description": "Configura il supervisore Multizone Heating."
+        "title": "Generale",
+        "description": "Supervisore Multizone Heating: impostazioni generali (1/3). Zone e mansarda si aggiungono dopo, dalla pagina dell'integrazione.",
+        "data": {
+          "valve_actuator": "Attuatore valvole",
+          "cycle_seconds": "Durata del ciclo",
+          "min_run_minutes": "Tempo minimo di funzionamento",
+          "engage_threshold": "Soglia di aggancio aggregazione",
+          "release_threshold": "Soglia di rilascio aggregazione"
+        },
+        "data_description": {
+          "valve_actuator": "Uscita (switch) dello Shelly 1 Mini del TA1 (.211) che accende la pompa di calore. Viene solo letta, mai comandata.",
+          "cycle_seconds": "Ogni quanto viene eseguita la logica di controllo.",
+          "min_run_minutes": "Dopo l'accensione della pompa di calore, le zone attive restano forzate almeno per questo tempo.",
+          "engage_threshold": "L'aggregazione parte quando una zona in chiamata raggiunge il setpoint meno questo valore.",
+          "release_threshold": "Una zona forzata per aggregazione viene rilasciata al setpoint più questo valore, trascorso il tempo minimo."
+        }
+      },
+      "energy": {
+        "title": "Energia / FV",
+        "description": "Impostazioni del boost fotovoltaico (2/3).",
+        "data": {
+          "grid_sensor": "Sensore di scambio con la rete",
+          "grid_invert_sign": "Inverti segno",
+          "heat_pump_power": "Potenza pompa di calore",
+          "boost_threshold": "Soglia boost",
+          "boost_hysteresis": "Isteresi boost",
+          "filter_tau": "Costante di tempo del filtro",
+          "boost_start_delay": "Ritardo avvio boost",
+          "boost_stop_delay": "Ritardo fine boost",
+          "weather_entity": "Meteo",
+          "cloud_threshold": "Soglia nuvolosità",
+          "use_sunset": "Usa il tramonto"
+        },
+        "data_description": {
+          "grid_sensor": "Sensore di potenza dello scambio con la rete dell'abitazione (positivo = prelievo, negativo = immissione; W o kW). Opzionale: senza di esso il boost fotovoltaico è disattivato.",
+          "grid_invert_sign": "Attiva se il tuo sensore è positivo in immissione.",
+          "heat_pump_power": "Potenza elettrica nominale della pompa di calore, usata per stimare il surplus mentre è accesa.",
+          "boost_threshold": "Surplus filtrato necessario per avviare il boost fotovoltaico.",
+          "boost_hysteresis": "Il boost termina quando il surplus filtrato scende sotto la soglia meno questo valore. Deve essere minore della soglia.",
+          "filter_tau": "Costante di tempo del filtro esponenziale applicato al surplus.",
+          "boost_start_delay": "Per quanto tempo il surplus filtrato deve restare sopra la soglia prima che il boost parta.",
+          "boost_stop_delay": "Per quanto tempo il surplus filtrato deve restare sotto la soglia meno l'isteresi prima che il boost termini.",
+          "weather_entity": "Entità meteo opzionale con previsioni orarie, usata per non accendere la pompa di calore per un boost quando è nuvoloso.",
+          "cloud_threshold": "Se la nuvolosità prevista per la prossima ora supera questo valore, il boost non accende la pompa di calore.",
+          "use_sunset": "Non accendere la pompa di calore per un boost se il tramonto è più vicino del tempo minimo."
+        }
+      },
+      "notifications": {
+        "title": "Notifiche",
+        "description": "Destinatari delle notifiche (3/3). Le notifiche si attivano e disattivano poi con gli switch dell'integrazione.",
+        "data": {
+          "notify_services": "Azioni di notifica",
+          "notify_entities": "Entità di notifica",
+          "notify_repeat": "Intervallo di ripetizione"
+        },
+        "data_description": {
+          "notify_services": "Azioni di notifica legacy, per esempio notify.mobile_app_telefono. Puoi anche scrivere un nome.",
+          "notify_entities": "Entità di notifica, usate con l'azione notify.send_message.",
+          "notify_repeat": "Tempo minimo prima di notificare di nuovo la stessa anomalia."
+        }
       }
+    },
+    "error": {
+      "hysteresis_too_large": "L'isteresi deve essere minore della soglia boost.",
+      "invalid_notify_service": "Le azioni di notifica devono avere la forma notify.nome (lettere minuscole, cifre e trattini bassi)."
     },
     "abort": {
       "single_instance_allowed": "Già configurato. È possibile una sola configurazione."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Multizone Heating",
+        "description": "Scegli la sezione da modificare. Zone e mansarda si modificano dalle rispettive voci nella pagina dell'integrazione.",
+        "menu_options": {
+          "general": "Generale",
+          "energy": "Energia / FV",
+          "notifications": "Notifiche"
+        }
+      },
+      "general": {
+        "title": "Generale",
+        "data": {
+          "valve_actuator": "Attuatore valvole",
+          "cycle_seconds": "Durata del ciclo",
+          "min_run_minutes": "Tempo minimo di funzionamento",
+          "engage_threshold": "Soglia di aggancio aggregazione",
+          "release_threshold": "Soglia di rilascio aggregazione"
+        },
+        "data_description": {
+          "valve_actuator": "Uscita (switch) dello Shelly 1 Mini del TA1 (.211) che accende la pompa di calore. Viene solo letta, mai comandata.",
+          "cycle_seconds": "Ogni quanto viene eseguita la logica di controllo.",
+          "min_run_minutes": "Dopo l'accensione della pompa di calore, le zone attive restano forzate almeno per questo tempo.",
+          "engage_threshold": "L'aggregazione parte quando una zona in chiamata raggiunge il setpoint meno questo valore.",
+          "release_threshold": "Una zona forzata per aggregazione viene rilasciata al setpoint più questo valore, trascorso il tempo minimo."
+        }
+      },
+      "energy": {
+        "title": "Energia / FV",
+        "data": {
+          "grid_sensor": "Sensore di scambio con la rete",
+          "grid_invert_sign": "Inverti segno",
+          "heat_pump_power": "Potenza pompa di calore",
+          "boost_threshold": "Soglia boost",
+          "boost_hysteresis": "Isteresi boost",
+          "filter_tau": "Costante di tempo del filtro",
+          "boost_start_delay": "Ritardo avvio boost",
+          "boost_stop_delay": "Ritardo fine boost",
+          "weather_entity": "Meteo",
+          "cloud_threshold": "Soglia nuvolosità",
+          "use_sunset": "Usa il tramonto"
+        },
+        "data_description": {
+          "grid_sensor": "Sensore di potenza dello scambio con la rete dell'abitazione (positivo = prelievo, negativo = immissione; W o kW). Opzionale: senza di esso il boost fotovoltaico è disattivato.",
+          "grid_invert_sign": "Attiva se il tuo sensore è positivo in immissione.",
+          "heat_pump_power": "Potenza elettrica nominale della pompa di calore, usata per stimare il surplus mentre è accesa.",
+          "boost_threshold": "Surplus filtrato necessario per avviare il boost fotovoltaico.",
+          "boost_hysteresis": "Il boost termina quando il surplus filtrato scende sotto la soglia meno questo valore. Deve essere minore della soglia.",
+          "filter_tau": "Costante di tempo del filtro esponenziale applicato al surplus.",
+          "boost_start_delay": "Per quanto tempo il surplus filtrato deve restare sopra la soglia prima che il boost parta.",
+          "boost_stop_delay": "Per quanto tempo il surplus filtrato deve restare sotto la soglia meno l'isteresi prima che il boost termini.",
+          "weather_entity": "Entità meteo opzionale con previsioni orarie, usata per non accendere la pompa di calore per un boost quando è nuvoloso.",
+          "cloud_threshold": "Se la nuvolosità prevista per la prossima ora supera questo valore, il boost non accende la pompa di calore.",
+          "use_sunset": "Non accendere la pompa di calore per un boost se il tramonto è più vicino del tempo minimo."
+        }
+      },
+      "notifications": {
+        "title": "Notifiche",
+        "data": {
+          "notify_services": "Azioni di notifica",
+          "notify_entities": "Entità di notifica",
+          "notify_repeat": "Intervallo di ripetizione"
+        },
+        "data_description": {
+          "notify_services": "Azioni di notifica legacy, per esempio notify.mobile_app_telefono. Puoi anche scrivere un nome.",
+          "notify_entities": "Entità di notifica, usate con l'azione notify.send_message.",
+          "notify_repeat": "Tempo minimo prima di notificare di nuovo la stessa anomalia."
+        }
+      }
+    },
+    "error": {
+      "hysteresis_too_large": "L'isteresi deve essere minore della soglia boost.",
+      "invalid_notify_service": "Le azioni di notifica devono avere la forma notify.nome (lettere minuscole, cifre e trattini bassi)."
+    }
+  },
+  "config_subentries": {
+    "zone": {
+      "entry_type": "Zona",
+      "initiate_flow": {
+        "user": "Aggiungi zona",
+        "reconfigure": "Riconfigura zona"
+      },
+      "step": {
+        "user": {
+          "title": "Aggiungi zona",
+          "description": "Una zona comandabile: termostato WT410, Shelly 1 Mini e valvola.",
+          "data": {
+            "name": "Nome",
+            "climate_entity": "Termostato",
+            "input_entity": "Ingresso termostato",
+            "output_entity": "Uscita di forzatura",
+            "limit_switch_entity": "Finecorsa valvola",
+            "status_text_entity": "Stato valvola (Text 200)",
+            "delta": "Delta di rientro boost",
+            "tmin": "Temperatura minima",
+            "tmax": "Temperatura massima",
+            "tboost": "Temperatura di boost"
+          },
+          "data_description": {
+            "name": "Nome della zona, per esempio Living.",
+            "climate_entity": "Entità climate del termostato della zona (Avatto WT410).",
+            "input_entity": "Ingresso dello Shelly 1 Mini della zona (contatto del termostato, richiesta naturale).",
+            "output_entity": "Uscita dello Shelly 1 Mini della zona, usata dall'integrazione per forzare la zona. Non deve essere usata da altro.",
+            "limit_switch_entity": "Binary sensor del finecorsa della valvola (Shelly 2PM).",
+            "status_text_entity": "Opzionale: componente virtuale Text 200 con lo stato valvola scritto da TA1.",
+            "delta": "Dopo essere uscita dal boost alla temperatura di boost, la zona rientra solo sotto la temperatura di boost meno questo valore.",
+            "tmin": "Sotto questa temperatura viene notificata un'anomalia (nessun antigelo).",
+            "tmax": "Limite di sicurezza: la zona non viene mai forzata a questa temperatura o sopra.",
+            "tboost": "Temperatura obiettivo della zona durante il boost fotovoltaico. Deve essere compresa tra la temperatura minima e la massima."
+          }
+        },
+        "reconfigure": {
+          "title": "Riconfigura zona",
+          "description": "Una zona comandabile: termostato WT410, Shelly 1 Mini e valvola.",
+          "data": {
+            "name": "Nome",
+            "climate_entity": "Termostato",
+            "input_entity": "Ingresso termostato",
+            "output_entity": "Uscita di forzatura",
+            "limit_switch_entity": "Finecorsa valvola",
+            "status_text_entity": "Stato valvola (Text 200)",
+            "delta": "Delta di rientro boost",
+            "tmin": "Temperatura minima",
+            "tmax": "Temperatura massima",
+            "tboost": "Temperatura di boost"
+          },
+          "data_description": {
+            "name": "Nome della zona, per esempio Living.",
+            "climate_entity": "Entità climate del termostato della zona (Avatto WT410).",
+            "input_entity": "Ingresso dello Shelly 1 Mini della zona (contatto del termostato, richiesta naturale).",
+            "output_entity": "Uscita dello Shelly 1 Mini della zona, usata dall'integrazione per forzare la zona. Non deve essere usata da altro.",
+            "limit_switch_entity": "Binary sensor del finecorsa della valvola (Shelly 2PM).",
+            "status_text_entity": "Opzionale: componente virtuale Text 200 con lo stato valvola scritto da TA1.",
+            "delta": "Dopo essere uscita dal boost alla temperatura di boost, la zona rientra solo sotto la temperatura di boost meno questo valore.",
+            "tmin": "Sotto questa temperatura viene notificata un'anomalia (nessun antigelo).",
+            "tmax": "Limite di sicurezza: la zona non viene mai forzata a questa temperatura o sopra.",
+            "tboost": "Temperatura obiettivo della zona durante il boost fotovoltaico. Deve essere compresa tra la temperatura minima e la massima."
+          }
+        }
+      },
+      "error": {
+        "entity_in_use": "Questa entità è già usata da un'altra zona o dalla mansarda.",
+        "output_is_valve_actuator": "L'uscita di forzatura non può essere l'attuatore valvole.",
+        "invalid_temperature_order": "Le temperature devono rispettare: minima < boost < massima."
+      },
+      "abort": {
+        "already_configured": "Esiste già una zona con questo termostato."
+      }
+    },
+    "attic": {
+      "entry_type": "Mansarda",
+      "initiate_flow": {
+        "user": "Aggiungi mansarda",
+        "reconfigure": "Riconfigura mansarda"
+      },
+      "step": {
+        "user": {
+          "title": "Aggiungi mansarda",
+          "description": "Fancoil con termostati AirLeaf. L'integrazione non può forzarla: è usata solo per lo stato del sistema, il tempo minimo e le stime.",
+          "data": {
+            "name": "Nome",
+            "climate_entities": "Termostati AirLeaf",
+            "limit_switch_entity": "Finecorsa richiesta"
+          },
+          "data_description": {
+            "name": "Nome della mansarda.",
+            "climate_entities": "Da 1 a 3 entità climate (Innova AirLeaf).",
+            "limit_switch_entity": "Binary sensor del finecorsa del canale 1 dello Shelly 2PM .204."
+          }
+        },
+        "reconfigure": {
+          "title": "Riconfigura mansarda",
+          "description": "Fancoil con termostati AirLeaf. L'integrazione non può forzarla: è usata solo per lo stato del sistema, il tempo minimo e le stime.",
+          "data": {
+            "name": "Nome",
+            "climate_entities": "Termostati AirLeaf",
+            "limit_switch_entity": "Finecorsa richiesta"
+          },
+          "data_description": {
+            "name": "Nome della mansarda.",
+            "climate_entities": "Da 1 a 3 entità climate (Innova AirLeaf).",
+            "limit_switch_entity": "Binary sensor del finecorsa del canale 1 dello Shelly 2PM .204."
+          }
+        }
+      },
+      "error": {
+        "invalid_thermostat_count": "Seleziona da 1 a 3 termostati diversi.",
+        "entity_in_use": "Uno di questi termostati è già usato da una zona."
+      },
+      "abort": {
+        "attic_already_configured": "La mansarda è già configurata. Usa Riconfigura per modificarla."
+      }
     }
   }
 }
