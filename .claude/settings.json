@@ -1,0 +1,40 @@
+{
+  "permissions": {
+    "allow": [
+      "WebSearch",
+      "WebFetch",
+      "Bash(ls:*)",
+      "Bash(cat:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git ls-files:*)",
+      "Bash(.venv/bin/pytest:*)",
+      "Bash(.venv/bin/ruff:*)",
+      "Bash(.venv/bin/python --version)",
+      "Bash(.venv/bin/pip install -r requirements_test.txt)",
+      "Bash(.venv/bin/pip list)",
+      "Bash(.venv/bin/pip show:*)",
+      "Bash(uv venv:*)",
+      "Bash(uv python:*)",
+      "Bash(uv pip install -r requirements_test.txt)",
+      "Bash(uv pip list)"
+    ],
+    "deny": [
+      "Bash(git commit:*)",
+      "Bash(git push:*)",
+      "Bash(git reset:*)",
+      "Bash(git checkout:*)",
+      "Bash(git rebase:*)",
+      "Bash(git clean:*)",
+      "Bash(sudo:*)",
+      "Bash(curl:*)",
+      "Bash(wget:*)",
+      "Bash(python -c:*)",
+      "Bash(python3 -c:*)",
+      "Bash(.venv/bin/python -c:*)",
+      "Bash(uv run:*)"
+    ]
+  }
+}
