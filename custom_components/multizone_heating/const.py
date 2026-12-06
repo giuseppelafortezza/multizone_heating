@@ -1,0 +1,49 @@
+"""Constants for the Multizone Heating integration."""
+
+from __future__ import annotations
+
+import logging
+from typing import Final
+
+DOMAIN: Final = "multizone_heating"
+
+LOGGER: Final = logging.getLogger(__package__)
+
+# General (REQUIREMENTS sections 4, 6)
+DEFAULT_CYCLE_SECONDS: Final = 60
+DEFAULT_MIN_RUN_MINUTES: Final = 60
+DEFAULT_ENGAGE_THRESHOLD: Final = 0.2  # °C
+DEFAULT_RELEASE_THRESHOLD: Final = 0.3  # °C
+
+# Energy / PV boost (REQUIREMENTS sections 4.5, 6)
+DEFAULT_HEAT_PUMP_POWER_KW: Final = 1.35
+DEFAULT_BOOST_THRESHOLD_KW: Final = 1.5
+DEFAULT_BOOST_HYSTERESIS_KW: Final = 0.3
+DEFAULT_FILTER_TAU_MINUTES: Final = 10
+DEFAULT_BOOST_START_DELAY_MINUTES: Final = 5
+DEFAULT_BOOST_STOP_DELAY_MINUTES: Final = 10
+DEFAULT_CLOUD_THRESHOLD_PERCENT: Final = 70
+DEFAULT_USE_SUNSET: Final = True
+
+# Zone (REQUIREMENTS sections 3, 6, 10.1)
+DEFAULT_ZONE_DELTA: Final = 0.5  # °C
+DEFAULT_ZONE_TMIN: Final = 15.0  # °C
+DEFAULT_ZONE_TMAX: Final = 30.0  # °C
+DEFAULT_ZONE_TBOOST: Final = 24.0  # °C
+
+# Attic (REQUIREMENTS sections 2, 6, 10.3)
+ATTIC_MIN_THERMOSTATS: Final = 1
+ATTIC_MAX_THERMOSTATS: Final = 3
+
+# Estimator (REQUIREMENTS section 5)
+DEFAULT_TEMPERATURE_STEP: Final = 0.1  # °C
+ESTIMATOR_MEDIAN_WINDOW: Final = 5
+ESTIMATOR_RISE_CONFIRM_CYCLES: Final = 3
+ESTIMATOR_MIN_SLOPE_MINUTES: Final = 15
+ESTIMATOR_HISTORY_DAYS: Final = 7
+
+# Anomalies (REQUIREMENTS section 7)
+DEFAULT_NO_HEAT_TIMEOUT_MINUTES: Final = 60
+
+# Notifications (REQUIREMENTS section 6)
+DEFAULT_NOTIFY_REPEAT_MINUTES: Final = 30
