@@ -939,7 +939,7 @@ def test_boost_with_pump_off_starts_run_with_min_run() -> None:
         EngineMemory(pdc_on=False),
     )
     assert turned_on(result) == ["living"]
-    # TA1 opens the valve, the pump starts; the zone output is now on
+    # The valve opens, the pump starts; the zone output is now on
     zones = {"living": zone(t=21.0, out=True), "kitchen": zone(t=25.0)}
     result = decide(
         make_state(zones, now=NOW + MIN, grid_kw=-3.0), params, result.memory

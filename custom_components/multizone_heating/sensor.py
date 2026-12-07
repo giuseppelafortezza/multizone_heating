@@ -2,9 +2,10 @@
 
 Global: system state, filtered surplus (only with a grid sensor, 10.2), heat
 pump starts today, minimum run time remaining.
-Per zone: forcing reason, distance from the setpoint; diagnostics (estimator,
+Per zone: forcing reason, current temperature, distance from the setpoint
+(``T - SP``, negative below it: 10.25, 10.26); diagnostics (estimator,
 REQUIREMENTS 5): dead time, heating rate, measured on and off thresholds.
-Attic (only if configured): dead time and heating rate of each AirLeaf.
+Attic (only if configured): dead time and heating rate of each thermostat.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ from homeassistant.helpers.typing import StateType
 from . import MultizoneHeatingConfigEntry
 from .const import DOMAIN, LOGGER
 from .controller import ControllerConfig, CycleData, MultizoneHeatingController
-from .engine import ForceReason, SystemState, ZoneDecision
+from .engine import ForceReason, SystemState, ZoneDecision, ZoneState
 from .entity import (
     MultizoneHeatingAtticEntity,
     MultizoneHeatingEntity,
@@ -114,10 +115,21 @@ class GlobalSensorDescription(SensorEntityDescription):
 
 @dataclass(frozen=True, kw_only=True)
 class ZoneSensorDescription(SensorEntityDescription):
-    """Description of a zone sensor."""
+    """Description of a zone sensor (decision and readings of the cycle)."""
 
-    value_fn: Callable[[ZoneDecision], StateType]
+    value_fn: Callable[[ZoneDecision, ZoneState], StateType]
     attributes_fn: Callable[[ZoneDecision], dict[str, Any]] | None = None
+
+
+def _setpoint_offset(reading: ZoneState) -> float | None:
+    """Return ``T_z - SP_z``: negative below the setpoint (10.25).
+
+    The opposite of ``D_z`` of the engine, which keeps ``SP_z - T_z`` for the
+    ordering (REQUIREMENTS 3).
+    """
+    if reading.temperature is None or reading.setpoint is None:
+        return None
+    return reading.temperature - reading.setpoint
 
 
 GLOBAL_SENSORS: tuple[GlobalSensorDescription, ...] = (
@@ -161,10 +173,19 @@ ZONE_SENSORS: tuple[ZoneSensorDescription, ...] = (
         translation_key="force_reason",
         device_class=SensorDeviceClass.ENUM,
         options=REASON_STATES,
-        value_fn=lambda zone: reason_state(zone.reasons),
+        value_fn=lambda zone, _reading: reason_state(zone.reasons),
         attributes_fn=lambda zone: {
             ATTR_REASONS: [reason.value for reason in zone.reasons]
         },
+    ),
+    ZoneSensorDescription(
+        key="current_temperature",
+        translation_key="current_temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        suggested_display_precision=1,
+        value_fn=lambda _zone, reading: reading.temperature,
     ),
     ZoneSensorDescription(
         key="setpoint_distance",
@@ -173,7 +194,7 @@ ZONE_SENSORS: tuple[ZoneSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         suggested_display_precision=1,
-        value_fn=lambda zone: zone.distance,
+        value_fn=lambda _zone, reading: _setpoint_offset(reading),
     ),
 )
 
@@ -231,7 +252,7 @@ ZONE_ESTIMATE_SENSORS: tuple[EstimateSensorDescription, ...] = (
     ),
 )
 
-# One set per AirLeaf thermostat: the name includes the thermostat name
+# One set per attic thermostat: the name includes the thermostat name
 AIRLEAF_ESTIMATE_SENSORS: tuple[EstimateSensorDescription, ...] = (
     EstimateSensorDescription(
         key="dead_time",
@@ -268,7 +289,7 @@ def thermostat_name(hass: HomeAssistant, climate: str) -> str:
 def _remove_stale_airleaf_entities(
     hass: HomeAssistant, entry: MultizoneHeatingConfigEntry, config: ControllerConfig
 ) -> None:
-    """Remove the entities of AirLeaf thermostats no longer configured (10.18)."""
+    """Remove the entities of attic thermostats no longer configured (10.18)."""
     attic = config.attic
     if attic is None:
         return  # removing the attic subentry already removes its entities
@@ -366,7 +387,7 @@ class ZoneSensor(MultizoneHeatingZoneEntity, SensorEntity):
         """Return the value of the last cycle."""
         if (zone := self.zone_decision) is None:
             return None
-        return self.entity_description.value_fn(zone)
+        return self.entity_description.value_fn(zone, self.zone_state or ZoneState())
 
     @property
     @override
@@ -426,7 +447,7 @@ class ZoneEstimateSensor(_EstimateMixin, MultizoneHeatingZoneEntity):
 
 
 class AirLeafEstimateSensor(_EstimateMixin, MultizoneHeatingAtticEntity):
-    """Estimator diagnostic of an AirLeaf thermostat of the attic."""
+    """Estimator diagnostic of a thermostat of the attic."""
 
     def __init__(
         self,

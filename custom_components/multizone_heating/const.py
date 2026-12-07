@@ -106,7 +106,7 @@ ESTIMATOR_HISTORY_DAYS: Final = 7
 
 # Anomalies (REQUIREMENTS sections 4.1, 7)
 DEFAULT_NO_HEAT_TIMEOUT_MINUTES: Final = 60
-# Text 200 valve status written by TA1: these keywords mean a fault
+# Valve status text of a zone: these keywords mean a fault
 VALVE_FAULT_KEYWORDS: Final = ("GUASTO", "ERRORE")
 
 # Notifications (REQUIREMENTS sections 6, 7, 10.4)

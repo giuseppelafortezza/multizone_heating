@@ -20,7 +20,7 @@ Layout of the stored data (version 1)::
         },
     }
 
-Subjects are the zone subentry ids and the AirLeaf climate entity ids. The
+Subjects are the zone subentry ids and the attic climate entity ids. The
 "estimator" (phase 6) and "notifications" (phase 7) keys are optional, so the
 version stays 1.
 """

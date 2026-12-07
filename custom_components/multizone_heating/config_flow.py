@@ -251,7 +251,7 @@ ZONE_SCHEMA = probatio.Schema(
         probatio.Required(CONF_INPUT): _entity("binary_sensor"),
         probatio.Required(CONF_OUTPUT): _entity("switch"),
         probatio.Required(CONF_LIMIT_SWITCH): _entity("binary_sensor"),
-        # The Shelly Text 200 virtual component appears as text or sensor.
+        # A valve status can be exposed as a text or a sensor entity.
         probatio.Optional(CONF_STATUS_TEXT): _entity(["text", "sensor"]),
         probatio.Required(CONF_DELTA, default=DEFAULT_ZONE_DELTA): _number(
             RANGE_ZONE_DELTA, UnitOfTemperature.CELSIUS

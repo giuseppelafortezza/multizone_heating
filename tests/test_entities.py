@@ -50,6 +50,7 @@ BOOST_KEYS = {
 }
 ZONE_KEYS = {
     ("sensor", "force_reason"),
+    ("sensor", "current_temperature"),
     ("sensor", "setpoint_distance"),
     ("binary_sensor", "natural_demand"),
     ("binary_sensor", "forced"),
@@ -158,7 +159,7 @@ def test_reason_state_combines_base_reasons_in_fixed_order() -> None:
 async def test_entities_created_with_and_without_attic(
     hass: HomeAssistant, request: pytest.FixtureRequest, fixture: str
 ) -> None:
-    """Global and zone entities; the attic adds the AirLeaf diagnostics."""
+    """Global and zone entities; the attic adds its thermostat diagnostics."""
     entry: MockConfigEntry = request.getfixturevalue(fixture)
     await setup(hass, entry)
 
@@ -316,7 +317,8 @@ async def test_states_follow_the_cycle(
     assert state(hass, reason1).attributes["reasons"] == []
     assert state(hass, reason2).state == "aggregation"
     assert state(hass, reason2).attributes["reasons"] == ["aggregation"]
-    assert float(state(hass, distance2).state) == pytest.approx(2.0)
+    # Temperature - setpoint (10.25): 19.0 - 21.0
+    assert float(state(hass, distance2).state) == pytest.approx(-2.0)
     assert state(hass, distance2).attributes["unit_of_measurement"] == "°C"
 
     system = state(hass, global_id(hass, entry, "sensor", "system_state"))
@@ -348,6 +350,34 @@ async def test_states_follow_the_cycle(
     assert system.state == "off"
     assert system.attributes["forced_zones"] == {}
     assert float(state(hass, remaining.entity_id).state) == 0
+
+
+async def test_zone_temperature_and_setpoint_distance(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    """Current temperature and T - SP: negative below, positive above (10.25-26)."""
+    hass.states.async_set(VALVE_ACTUATOR, STATE_OFF)
+    set_zone(hass, 1, t=19.5, sp=21.0)
+    set_zone(hass, 2, t=21.5, sp=21.0)
+    await setup(hass, entry)
+
+    temperature1 = zone_entity(hass, entry, 1, "sensor", "current_temperature")
+    temperature2 = zone_entity(hass, entry, 2, "sensor", "current_temperature")
+    distance1 = zone_entity(hass, entry, 1, "sensor", "setpoint_distance")
+    distance2 = zone_entity(hass, entry, 2, "sensor", "setpoint_distance")
+    assert float(state(hass, temperature1).state) == pytest.approx(19.5)
+    assert float(state(hass, temperature2).state) == pytest.approx(21.5)
+    assert state(hass, temperature1).attributes["unit_of_measurement"] == "°C"
+    assert state(hass, temperature1).attributes["device_class"] == "temperature"
+    assert float(state(hass, distance1).state) == pytest.approx(-1.5)
+    assert float(state(hass, distance2).state) == pytest.approx(0.5)
+
+    # Thermostat without a temperature: both sensors unknown
+    hass.states.async_set("climate.zone_1", "heat", {"temperature": 21.0})
+    await entry.runtime_data.controller.async_refresh()
+    await hass.async_block_till_done()
+    assert state(hass, temperature1).state == STATE_UNKNOWN
+    assert state(hass, distance1).state == STATE_UNKNOWN
 
 
 async def test_no_cycle_before_home_assistant_started(
@@ -588,7 +618,7 @@ async def test_airleaf_estimates_and_removed_thermostats(
     freezer: FrozenDateTimeFactory,
     mock_entry_with_attic: MockConfigEntry,
 ) -> None:
-    """AirLeaf diagnostics are named after the thermostat; removed ones go."""
+    """Attic diagnostics are named after the thermostat; removed ones go."""
     entry = mock_entry_with_attic
     hass.states.async_set(VALVE_ACTUATOR, STATE_OFF)
     set_zone(hass, 1)
@@ -604,7 +634,7 @@ async def test_airleaf_estimates_and_removed_thermostats(
     assert registry_entry is not None
     assert registry_entry.entity_category is er.EntityCategory.DIAGNOSTIC
 
-    # The attic limit switch is the valve of the AirLeaf runs
+    # The attic limit switch is the valve of the attic thermostat runs
     hass.states.async_set(VALVE_ACTUATOR, STATE_ON)
     hass.states.async_set("binary_sensor.attic_demand", STATE_ON)
     for i in range(1, 16):

@@ -46,7 +46,7 @@ async def async_setup_entry(
 async def async_unload_entry(
     hass: HomeAssistant, entry: MultizoneHeatingConfigEntry
 ) -> bool:
-    """Unload a config entry (the 1 Mini outputs are left as they are)."""
+    """Unload a config entry (the forcing outputs are left as they are)."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 

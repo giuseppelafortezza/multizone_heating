@@ -12,7 +12,7 @@
           "release_threshold": "Aggregation release threshold"
         },
         "data_description": {
-          "valve_actuator": "Output (switch) of the TA1 Shelly 1 Mini (.211) that turns the heat pump on. It is only read, never commanded.",
+          "valve_actuator": "Switch that shows whether the heat pump is on. It is only read, never commanded.",
           "cycle_seconds": "How often the control logic runs (max 120 s: it must stay well below the valve closing time of about 3 minutes).",
           "min_run_minutes": "Once the heat pump starts, the zones active during the run stay forced for at least this time.",
           "engage_threshold": "Aggregation starts when a calling zone reaches its setpoint minus this value.",
@@ -93,7 +93,7 @@
           "release_threshold": "Aggregation release threshold"
         },
         "data_description": {
-          "valve_actuator": "Output (switch) of the TA1 Shelly 1 Mini (.211) that turns the heat pump on. It is only read, never commanded.",
+          "valve_actuator": "Switch that shows whether the heat pump is on. It is only read, never commanded.",
           "cycle_seconds": "How often the control logic runs (max 120 s: it must stay well below the valve closing time of about 3 minutes).",
           "min_run_minutes": "Once the heat pump starts, the zones active during the run stay forced for at least this time.",
           "engage_threshold": "Aggregation starts when a calling zone reaches its setpoint minus this value.",
@@ -158,14 +158,14 @@
       "step": {
         "user": {
           "title": "Add zone",
-          "description": "A controllable zone: WT410 thermostat, Shelly 1 Mini and valve.",
+          "description": "A controllable zone: thermostat, demand, forcing output and valve.",
           "data": {
             "name": "Name",
             "climate_entity": "Thermostat",
-            "input_entity": "Thermostat input",
+            "input_entity": "Thermostat demand",
             "output_entity": "Forcing output",
             "limit_switch_entity": "Valve limit switch",
-            "status_text_entity": "Valve status (Text 200)",
+            "status_text_entity": "Valve status (optional)",
             "delta": "Boost re-entry delta",
             "tmin": "Minimum temperature",
             "tmax": "Maximum temperature",
@@ -173,11 +173,11 @@
           },
           "data_description": {
             "name": "Zone name, for example Living.",
-            "climate_entity": "Climate entity of the zone thermostat (Avatto WT410).",
-            "input_entity": "Input of the zone Shelly 1 Mini (thermostat contact, natural demand).",
-            "output_entity": "Output of the zone Shelly 1 Mini, used by the integration to force the zone. It must not be used by anything else.",
-            "limit_switch_entity": "Binary sensor of the valve limit switch (Shelly 2PM).",
-            "status_text_entity": "Optional: Text 200 virtual component with the valve status written by TA1.",
+            "climate_entity": "Climate entity of the zone thermostat (current temperature and setpoint).",
+            "input_entity": "Binary sensor that is on when the zone thermostat calls for heat (natural demand).",
+            "output_entity": "Switch the integration turns on to force the zone, in parallel with the thermostat. It must not be used by anything else.",
+            "limit_switch_entity": "Binary sensor that is on when the zone valve is open (limit switch).",
+            "status_text_entity": "Optional. Text entity with the valve status: if it contains GUASTO or ERRORE an anomaly is notified and the system state becomes Error. It does not affect forcing.",
             "delta": "After leaving the boost at the boost temperature, the zone re-enters only below the boost temperature minus this value.",
             "tmin": "Below this temperature an anomaly is notified (no frost protection).",
             "tmax": "Safety limit: the zone is never forced at or above this temperature.",
@@ -186,14 +186,14 @@
         },
         "reconfigure": {
           "title": "Reconfigure zone",
-          "description": "A controllable zone: WT410 thermostat, Shelly 1 Mini and valve.",
+          "description": "A controllable zone: thermostat, demand, forcing output and valve.",
           "data": {
             "name": "Name",
             "climate_entity": "Thermostat",
-            "input_entity": "Thermostat input",
+            "input_entity": "Thermostat demand",
             "output_entity": "Forcing output",
             "limit_switch_entity": "Valve limit switch",
-            "status_text_entity": "Valve status (Text 200)",
+            "status_text_entity": "Valve status (optional)",
             "delta": "Boost re-entry delta",
             "tmin": "Minimum temperature",
             "tmax": "Maximum temperature",
@@ -201,11 +201,11 @@
           },
           "data_description": {
             "name": "Zone name, for example Living.",
-            "climate_entity": "Climate entity of the zone thermostat (Avatto WT410).",
-            "input_entity": "Input of the zone Shelly 1 Mini (thermostat contact, natural demand).",
-            "output_entity": "Output of the zone Shelly 1 Mini, used by the integration to force the zone. It must not be used by anything else.",
-            "limit_switch_entity": "Binary sensor of the valve limit switch (Shelly 2PM).",
-            "status_text_entity": "Optional: Text 200 virtual component with the valve status written by TA1.",
+            "climate_entity": "Climate entity of the zone thermostat (current temperature and setpoint).",
+            "input_entity": "Binary sensor that is on when the zone thermostat calls for heat (natural demand).",
+            "output_entity": "Switch the integration turns on to force the zone, in parallel with the thermostat. It must not be used by anything else.",
+            "limit_switch_entity": "Binary sensor that is on when the zone valve is open (limit switch).",
+            "status_text_entity": "Optional. Text entity with the valve status: if it contains GUASTO or ERRORE an anomaly is notified and the system state becomes Error. It does not affect forcing.",
             "delta": "After leaving the boost at the boost temperature, the zone re-enters only below the boost temperature minus this value.",
             "tmin": "Below this temperature an anomaly is notified (no frost protection).",
             "tmax": "Safety limit: the zone is never forced at or above this temperature.",
@@ -231,30 +231,30 @@
       "step": {
         "user": {
           "title": "Add attic",
-          "description": "Fan coil with AirLeaf thermostats. The integration cannot force it: it is used only for system status, minimum run time and estimates.",
+          "description": "Zone with its own thermostats that the integration cannot force: it is used only for system status, minimum run time and estimates.",
           "data": {
             "name": "Name",
-            "climate_entities": "AirLeaf thermostats",
+            "climate_entities": "Thermostats",
             "limit_switch_entity": "Demand limit switch"
           },
           "data_description": {
             "name": "Attic name.",
-            "climate_entities": "From 1 to 3 climate entities (Innova AirLeaf).",
-            "limit_switch_entity": "Binary sensor of the channel 1 limit switch of the Shelly 2PM .204."
+            "climate_entities": "From 1 to 3 climate entities, used only for the estimates.",
+            "limit_switch_entity": "Binary sensor that is on when the attic calls for heat (for example its valve limit switch)."
           }
         },
         "reconfigure": {
           "title": "Reconfigure attic",
-          "description": "Fan coil with AirLeaf thermostats. The integration cannot force it: it is used only for system status, minimum run time and estimates.",
+          "description": "Zone with its own thermostats that the integration cannot force: it is used only for system status, minimum run time and estimates.",
           "data": {
             "name": "Name",
-            "climate_entities": "AirLeaf thermostats",
+            "climate_entities": "Thermostats",
             "limit_switch_entity": "Demand limit switch"
           },
           "data_description": {
             "name": "Attic name.",
-            "climate_entities": "From 1 to 3 climate entities (Innova AirLeaf).",
-            "limit_switch_entity": "Binary sensor of the channel 1 limit switch of the Shelly 2PM .204."
+            "climate_entities": "From 1 to 3 climate entities, used only for the estimates.",
+            "limit_switch_entity": "Binary sensor that is on when the attic calls for heat (for example its valve limit switch)."
           }
         }
       },
@@ -423,6 +423,9 @@
             "name": "Reasons"
           }
         }
+      },
+      "current_temperature": {
+        "name": "Current temperature"
       },
       "setpoint_distance": {
         "name": "Distance from setpoint"

@@ -12,7 +12,7 @@
           "release_threshold": "Soglia di rilascio aggregazione"
         },
         "data_description": {
-          "valve_actuator": "Uscita (switch) dello Shelly 1 Mini del TA1 (.211) che accende la pompa di calore. Viene solo letta, mai comandata.",
+          "valve_actuator": "Switch che indica se la pompa di calore è accesa. Viene solo letto, mai comandato.",
           "cycle_seconds": "Ogni quanto viene eseguita la logica di controllo (max 120 s: deve restare ben sotto il tempo di chiusura delle valvole, circa 3 minuti).",
           "min_run_minutes": "Dopo l'accensione della pompa di calore, le zone attive restano forzate almeno per questo tempo.",
           "engage_threshold": "L'aggregazione parte quando una zona in chiamata raggiunge il setpoint meno questo valore.",
@@ -93,7 +93,7 @@
           "release_threshold": "Soglia di rilascio aggregazione"
         },
         "data_description": {
-          "valve_actuator": "Uscita (switch) dello Shelly 1 Mini del TA1 (.211) che accende la pompa di calore. Viene solo letta, mai comandata.",
+          "valve_actuator": "Switch che indica se la pompa di calore è accesa. Viene solo letto, mai comandato.",
           "cycle_seconds": "Ogni quanto viene eseguita la logica di controllo (max 120 s: deve restare ben sotto il tempo di chiusura delle valvole, circa 3 minuti).",
           "min_run_minutes": "Dopo l'accensione della pompa di calore, le zone attive restano forzate almeno per questo tempo.",
           "engage_threshold": "L'aggregazione parte quando una zona in chiamata raggiunge il setpoint meno questo valore.",
@@ -158,14 +158,14 @@
       "step": {
         "user": {
           "title": "Aggiungi zona",
-          "description": "Una zona comandabile: termostato WT410, Shelly 1 Mini e valvola.",
+          "description": "Una zona comandabile: termostato, richiesta, uscita di forzatura e valvola.",
           "data": {
             "name": "Nome",
             "climate_entity": "Termostato",
-            "input_entity": "Ingresso termostato",
+            "input_entity": "Richiesta termostato",
             "output_entity": "Uscita di forzatura",
             "limit_switch_entity": "Finecorsa valvola",
-            "status_text_entity": "Stato valvola (Text 200)",
+            "status_text_entity": "Stato valvola (opzionale)",
             "delta": "Delta di rientro boost",
             "tmin": "Temperatura minima",
             "tmax": "Temperatura massima",
@@ -173,11 +173,11 @@
           },
           "data_description": {
             "name": "Nome della zona, per esempio Living.",
-            "climate_entity": "Entità climate del termostato della zona (Avatto WT410).",
-            "input_entity": "Ingresso dello Shelly 1 Mini della zona (contatto del termostato, richiesta naturale).",
-            "output_entity": "Uscita dello Shelly 1 Mini della zona, usata dall'integrazione per forzare la zona. Non deve essere usata da altro.",
-            "limit_switch_entity": "Binary sensor del finecorsa della valvola (Shelly 2PM).",
-            "status_text_entity": "Opzionale: componente virtuale Text 200 con lo stato valvola scritto da TA1.",
+            "climate_entity": "Entità climate del termostato della zona (temperatura attuale e setpoint).",
+            "input_entity": "Binary sensor acceso quando il termostato della zona chiama (richiesta naturale).",
+            "output_entity": "Switch che l'integrazione accende per forzare la zona, in parallelo al termostato. Non deve essere usato da altro.",
+            "limit_switch_entity": "Binary sensor acceso quando la valvola della zona è aperta (finecorsa).",
+            "status_text_entity": "Opzionale. Entità testo con lo stato della valvola: se contiene GUASTO o ERRORE viene notificata un'anomalia e lo stato del sistema diventa Errore. Non influisce sulle forzature.",
             "delta": "Dopo essere uscita dal boost alla temperatura di boost, la zona rientra solo sotto la temperatura di boost meno questo valore.",
             "tmin": "Sotto questa temperatura viene notificata un'anomalia (nessun antigelo).",
             "tmax": "Limite di sicurezza: la zona non viene mai forzata a questa temperatura o sopra.",
@@ -186,14 +186,14 @@
         },
         "reconfigure": {
           "title": "Riconfigura zona",
-          "description": "Una zona comandabile: termostato WT410, Shelly 1 Mini e valvola.",
+          "description": "Una zona comandabile: termostato, richiesta, uscita di forzatura e valvola.",
           "data": {
             "name": "Nome",
             "climate_entity": "Termostato",
-            "input_entity": "Ingresso termostato",
+            "input_entity": "Richiesta termostato",
             "output_entity": "Uscita di forzatura",
             "limit_switch_entity": "Finecorsa valvola",
-            "status_text_entity": "Stato valvola (Text 200)",
+            "status_text_entity": "Stato valvola (opzionale)",
             "delta": "Delta di rientro boost",
             "tmin": "Temperatura minima",
             "tmax": "Temperatura massima",
@@ -201,11 +201,11 @@
           },
           "data_description": {
             "name": "Nome della zona, per esempio Living.",
-            "climate_entity": "Entità climate del termostato della zona (Avatto WT410).",
-            "input_entity": "Ingresso dello Shelly 1 Mini della zona (contatto del termostato, richiesta naturale).",
-            "output_entity": "Uscita dello Shelly 1 Mini della zona, usata dall'integrazione per forzare la zona. Non deve essere usata da altro.",
-            "limit_switch_entity": "Binary sensor del finecorsa della valvola (Shelly 2PM).",
-            "status_text_entity": "Opzionale: componente virtuale Text 200 con lo stato valvola scritto da TA1.",
+            "climate_entity": "Entità climate del termostato della zona (temperatura attuale e setpoint).",
+            "input_entity": "Binary sensor acceso quando il termostato della zona chiama (richiesta naturale).",
+            "output_entity": "Switch che l'integrazione accende per forzare la zona, in parallelo al termostato. Non deve essere usato da altro.",
+            "limit_switch_entity": "Binary sensor acceso quando la valvola della zona è aperta (finecorsa).",
+            "status_text_entity": "Opzionale. Entità testo con lo stato della valvola: se contiene GUASTO o ERRORE viene notificata un'anomalia e lo stato del sistema diventa Errore. Non influisce sulle forzature.",
             "delta": "Dopo essere uscita dal boost alla temperatura di boost, la zona rientra solo sotto la temperatura di boost meno questo valore.",
             "tmin": "Sotto questa temperatura viene notificata un'anomalia (nessun antigelo).",
             "tmax": "Limite di sicurezza: la zona non viene mai forzata a questa temperatura o sopra.",
@@ -231,30 +231,30 @@
       "step": {
         "user": {
           "title": "Aggiungi mansarda",
-          "description": "Fancoil con termostati AirLeaf. L'integrazione non può forzarla: è usata solo per lo stato del sistema, il tempo minimo e le stime.",
+          "description": "Zona con termostati propri che l'integrazione non può forzare: è usata solo per lo stato del sistema, il tempo minimo e le stime.",
           "data": {
             "name": "Nome",
-            "climate_entities": "Termostati AirLeaf",
+            "climate_entities": "Termostati",
             "limit_switch_entity": "Finecorsa richiesta"
           },
           "data_description": {
             "name": "Nome della mansarda.",
-            "climate_entities": "Da 1 a 3 entità climate (Innova AirLeaf).",
-            "limit_switch_entity": "Binary sensor del finecorsa del canale 1 dello Shelly 2PM .204."
+            "climate_entities": "Da 1 a 3 entità climate, usate solo per le stime.",
+            "limit_switch_entity": "Binary sensor acceso quando la mansarda chiede calore (per esempio il finecorsa della sua valvola)."
           }
         },
         "reconfigure": {
           "title": "Riconfigura mansarda",
-          "description": "Fancoil con termostati AirLeaf. L'integrazione non può forzarla: è usata solo per lo stato del sistema, il tempo minimo e le stime.",
+          "description": "Zona con termostati propri che l'integrazione non può forzare: è usata solo per lo stato del sistema, il tempo minimo e le stime.",
           "data": {
             "name": "Nome",
-            "climate_entities": "Termostati AirLeaf",
+            "climate_entities": "Termostati",
             "limit_switch_entity": "Finecorsa richiesta"
           },
           "data_description": {
             "name": "Nome della mansarda.",
-            "climate_entities": "Da 1 a 3 entità climate (Innova AirLeaf).",
-            "limit_switch_entity": "Binary sensor del finecorsa del canale 1 dello Shelly 2PM .204."
+            "climate_entities": "Da 1 a 3 entità climate, usate solo per le stime.",
+            "limit_switch_entity": "Binary sensor acceso quando la mansarda chiede calore (per esempio il finecorsa della sua valvola)."
           }
         }
       },
@@ -423,6 +423,9 @@
             "name": "Ragioni"
           }
         }
+      },
+      "current_temperature": {
+        "name": "Temperatura attuale"
       },
       "setpoint_distance": {
         "name": "Distanza dal setpoint"

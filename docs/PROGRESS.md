@@ -10,7 +10,8 @@
 | 5 | Boost | ✅ Completata (commit `d0e5ee7`) |
 | 6 | `estimator.py` + storage + diagnostica + test | ✅ Completata (commit `1d2ab9a`) |
 | 7 | Notifiche e log | ✅ Completata (commit `32fc77c`) |
-| 8 | Revisione, README, checklist | ✅ Completata — in attesa di approvazione |
+| 8 | Revisione, README, checklist | ✅ Completata |
+| 9 | Migliorie richieste dopo il primo uso: distanza con segno, temperatura attuale, stringhe generiche, Text 200 | ✅ Completata (in attesa di commit) |
 
 ---
 
@@ -489,3 +490,50 @@ Controlli aggiuntivi: `strings.json` identico a `translations/en.json`; `it.json
 2. Azione HACS dopo il Marketplace (Fase 0, punto 3) e hassfest (Fase 4, punto 5): da controllare al primo push.
 3. Da verificare sull'impianto durante la messa in servizio (passo 6): sensore di rete e termostati che si aggiornano di rado.
 4. Limiti noti documentati nel README: anomalia "non si scalda" dopo un riavvio, notifica persa durante una ricarica.
+
+---
+
+## Fase 9 — Migliorie dopo il primo uso
+
+Richieste dell'utente: (1) distanza dal setpoint con segno opposto, (2) temperatura attuale per zona, (3) stringhe senza riferimenti a TA1, indirizzi IP o modelli Shelly/Tuya, (4) Text 200 opzionale e segnalato nella stringa.
+
+### Fatto (punti 1 e 2)
+- `sensor.py`:
+  - "Distanza dal setpoint" ora vale `T − SP` (negativa sotto il setpoint, positiva sopra) (10.25). Stessa chiave e stesso unique_id, quindi l'entità resta quella. `engine.py` non cambia: `D_z = SP − T` serve ancora per l'ordinamento e compare nel log DEBUG come `D`.
+  - Nuovo sensore di zona "Temperatura attuale" (`current_temperature`, device class `temperature`, °C, `measurement`) (10.26).
+  - `ZoneSensorDescription.value_fn` riceve anche le letture del ciclo (`ZoneState`) oltre alla decisione.
+- `strings.json`, `translations/en.json`, `translations/it.json`: nome del nuovo sensore. `icons.json`: icona `mdi:thermometer`.
+- `README.md`, `README.it.md`: tabella delle entità di zona.
+- `docs/REQUIREMENTS.md`: chiarimenti 10.25 e 10.26 (sezioni 1–8 invariate).
+- Test, `tests/test_entities.py`: nuova chiave di zona; distanza attesa −2,0; nuovo `test_zone_temperature_and_setpoint_distance` (zona sotto e sopra il setpoint, temperatura mancante → `unknown`).
+
+### Fatto (punti 3 e 4)
+Proposta A–O approvata dall'utente; "Attuatore valvole", "Mansarda" e `GUASTO`/`ERRORE` restano invariati; README e commenti generalizzati (10.27).
+- `strings.json`, `translations/en.json`, `translations/it.json` (pagine Generale, Opzioni → Generale, Zona e Mansarda, aggiunta e riconfigurazione):
+  - descrizione dell'Attuatore valvole senza TA1, modello e indirizzo;
+  - zona: descrizione della pagina, termostato, **"Richiesta termostato" / "Thermostat demand"** (prima "Ingresso termostato"), uscita di forzatura e finecorsa descritti per funzione;
+  - **"Stato valvola (opzionale)" / "Valve status (optional)"**, con la descrizione di cosa fa (anomalia e stato `ERRORE`, nessun effetto sulle forzature) (punto 4);
+  - mansarda: descrizione senza fancoil/AirLeaf, campo "Termostati", finecorsa descritto per funzione.
+- `controller.py`: INFO `Control active: the zone forcing outputs are now commanded`.
+- `README.md`, `README.it.md`: introduzione, "Come funziona", requisiti, **checklist dei prerequisiti in forma generica** (stessi 4 controlli: richiesta letta indipendentemente dall'uscita, Auto OFF 600 s, richiesta = termostato OR forzatura, entità abilitate), tabelle di configurazione Generale/Zona/Mansarda, entità, notifiche, passi 2–3 del test di messa in servizio.
+- Commenti e docstring senza riferimenti all'impianto in `__init__.py`, `binary_sensor.py`, `config_flow.py`, `const.py`, `controller.py`, `engine.py`, `entity.py`, `estimator.py`, `sensor.py`, `storage.py` e nei test `test_boost.py`, `test_engine.py`, `test_entities.py`.
+- `docs/REQUIREMENTS.md`: chiarimento 10.27 (sezioni 1–8 invariate).
+
+### Verifiche
+- `.venv/bin/ruff check .` → pulito; `.venv/bin/ruff format --check .` → pulito.
+- `.venv/bin/pytest` → **152 passed** (compresi i controlli su JSON validi e chiavi delle traduzioni allineate).
+- `strings.json` ed `en.json` differiscono solo per il riferimento `[%key:…]` di `single_instance_allowed`, come prima.
+- Ricerca di TA1, 1 Mini, Shelly, WT410, Avatto, AirLeaf, Innova, Tuya, 2PM, Text 200 e degli indirizzi nei testi, nel README e nei commenti: nessun risultato, a parte gli identificatori interni lasciati di proposito.
+
+### Decisioni prese
+- **Identificatori interni invariati**: chiavi di traduzione `airleaf_dead_time` / `airleaf_heating_rate`, `AIRLEAF_ESTIMATE_SENSORS`, `AirLeafEstimateSensor`, `_remove_stale_airleaf_entities` e i dati dei test (`climate.airleaf_*`, `switch.ta1_output`). Non sono visibili in HA; cambiarli non era richiesto.
+- **Etichetta "Richiesta termostato"**: cambia solo il testo, la chiave `input_entity` resta, quindi le zone già configurate non vanno riconfigurate.
+- **Punto 4**: il Text 200 era già opzionale (`probatio.Optional` nel config flow, "Opzionale" nella descrizione). Non serve solo al log: se contiene `GUASTO`/`ERRORE` genera l'anomalia `valve_fault`, che manda la notifica e porta lo stato a `ERRORE` (10.9). Non entra nelle decisioni di forzatura. Il campo resta opzionale; il nuovo testo è nella proposta del punto 3.
+- **Storico della distanza**: dopo l'aggiornamento il grafico di "Distanza dal setpoint" mostrerà il cambio di segno. Le statistiche a lungo termine mescolano i valori di prima e di dopo.
+
+### Cosa resta
+- Commit della Fase 9 (utente).
+- Dopo l'aggiornamento in HA: controllare le nuove etichette nelle pagine Zona e Mansarda e il segno di "Distanza dal setpoint".
+
+### Problemi aperti
+- Invariati rispetto alla Fase 8.

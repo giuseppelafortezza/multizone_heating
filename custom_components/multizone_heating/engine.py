@@ -12,7 +12,7 @@ Approved clarifications used here (REQUIREMENTS section 10):
   run time starts only once the zone request ``R_z`` turns false (4.4, as
   written); a calling zone never receives a forcing reason except boost.
 * 10.9 - blocking anomalies (system state ``ERROR``): valve actuator
-  unavailable, Text 200 fault, all zones unavailable. Zones keep being managed.
+  unavailable, valve status fault, all zones unavailable. Zones keep being managed.
 * 10.10 - the run start and the zones active during the run are persisted.
 * 10.13 - the boost availability (:attr:`BoostInfo.available`) is computed at
   every cycle; the sunset and cloud checks are evaluated at every cycle but
@@ -132,7 +132,7 @@ class BoostBlocker(StrEnum):
 
 
 class CommandAction(StrEnum):
-    """Action on the 1 Mini output of a zone."""
+    """Action on the forcing output of a zone."""
 
     TURN_ON = "turn_on"
     TURN_OFF = "turn_off"
@@ -195,15 +195,15 @@ class ZoneState:
 
     temperature: float | None = None
     setpoint: float | None = None
-    request: bool | None = None  # R_z (1 Mini input)
-    output_on: bool | None = None  # 1 Mini output
+    request: bool | None = None  # R_z (thermostat demand)
+    output_on: bool | None = None  # forcing output
     valve_open: bool | None = None  # V_z (limit switch), used by the estimator
-    status_text: str | None = None  # Text 200
+    status_text: str | None = None  # valve status text (optional)
 
 
 @dataclass(frozen=True, slots=True)
 class AtticState:
-    """Readings of the attic. ``request`` is the .204 ch1 limit switch."""
+    """Readings of the attic. ``request`` is its demand limit switch."""
 
     request: bool | None = None
 
@@ -385,7 +385,7 @@ class Anomaly:
 
 @dataclass(frozen=True, slots=True)
 class Command:
-    """A command on the output of a zone's 1 Mini."""
+    """A command on the forcing output of a zone."""
 
     action: CommandAction
     zone_id: str

@@ -3,15 +3,14 @@
 [Italiano](README.it.md)
 
 Home Assistant custom integration that **supervises** a multi-zone heat pump
-heating system built on Shelly devices and the existing **TA1** script.
-**Heating only**: there is no cooling logic.
+heating system. **Heating only**: there is no cooling logic.
 
-The integration does not replace the thermostats or TA1. It reads the zones
-and, when it is worth it, **forces** some zones through the free output of
-their Shelly 1 Mini. The goals are fewer heat pump starts (aggregation and
-minimum run time) and more self-consumption of photovoltaic energy (PV
-boost). It never commands the **valve actuator** (the TA1 output that turns
-the heat pump on).
+The integration does not replace the thermostats or the existing valve and
+heat pump control. It reads the zones and, when it is worth it, **forces**
+some zones through a dedicated output wired in parallel with their
+thermostat. The goals are fewer heat pump starts (aggregation and minimum run
+time) and more self-consumption of photovoltaic energy (PV boost). It never
+commands the **valve actuator** (the switch that turns the heat pump on).
 
 ## Contents
 
@@ -33,10 +32,10 @@ the heat pump on).
 
 A control cycle runs every 60 s (configurable, 10–120 s) and, in order:
 
-1. **Reads and validates** all the entities. A zone whose thermostat, 1 Mini
-   input or 1 Mini output is unavailable is **excluded**: it is never forced
-   and an anomaly is raised. A valve status (Text 200) containing `GUASTO` or
-   `ERRORE`, or a temperature below the zone minimum, also raises an anomaly.
+1. **Reads and validates** all the entities. A zone whose thermostat, demand
+   sensor or forcing output is unavailable is **excluded**: it is never forced
+   and an anomaly is raised. A valve status containing `GUASTO` or `ERRORE`,
+   or a temperature below the zone minimum, also raises an anomaly.
    A low temperature is only notified: there is no frost protection.
 2. **Tracks the heat pump run.** The heat pump state is read from the valve
    actuator. The start time is saved, so the minimum run time survives a
@@ -57,11 +56,11 @@ A control cycle runs every 60 s (configurable, 10–120 s) and, in order:
    needs the next sunset to be at least the minimum run time away and,
    optionally, a forecast cloud coverage ≤ 70 %. During a boost every zone
    below its boost temperature is forced.
-6. **Actuation.** The forced zones get `switch.turn_on` on their 1 Mini output
-   **at every cycle**, which renews the Shelly Auto OFF. Zones no longer
-   forced get `switch.turn_off`. A zone is never forced at or above its
-   maximum temperature.
-7. **Estimator** (diagnostics only). For every zone and AirLeaf thermostat it
+6. **Actuation.** The forced zones get `switch.turn_on` on their forcing
+   output **at every cycle**, which renews the Auto OFF timer of the output.
+   Zones no longer forced get `switch.turn_off`. A zone is never forced at or
+   above its maximum temperature.
+7. **Estimator** (diagnostics only). For every zone and attic thermostat it
    measures dead time and heating rate, and for every zone the real switching
    thresholds of the thermostat. The exposed values are 7-day means.
 
@@ -69,7 +68,7 @@ With **Control active** off, the integration still reads, computes,
 estimates, logs and notifies, but **sends no command**: the DEBUG log shows
 what it would have done.
 
-The **attic** (fan coil with AirLeaf thermostats) is optional. Its demand
+The **attic** (a zone with its own thermostats) is optional. Its demand
 counts for the heat pump run, the minimum run time and the system state. It
 cannot be forced, so it is never forced, aggregated or boosted. Its specific
 logic will be defined later.
@@ -79,10 +78,11 @@ logic will be defined later.
 - Home Assistant **2026.12.0** or newer.
 - Temperatures in **°C**. With another unit system the integration logs a
   warning and does not convert anything.
-- Per zone: a `climate` thermostat, a Shelly 1 Mini with the thermostat
-  contact on its input (`binary_sensor`) and a free output (`switch`), and the
-  valve limit switch (`binary_sensor`). The Text 200 valve status is optional.
-- The valve actuator: the `switch` of the TA1 Shelly (.211).
+- Per zone: a `climate` thermostat, a `binary_sensor` that is on when the
+  thermostat calls (natural demand), a free `switch` wired in parallel with
+  the thermostat (forcing output), and the valve limit switch
+  (`binary_sensor`). A valve status entity (`text` or `sensor`) is optional.
+- The valve actuator: a `switch` that is on while the heat pump runs.
 - Optional: a grid exchange power sensor (W or kW), a `weather` entity with
   hourly forecasts, `sun.sun`, notify actions or notify entities.
 
@@ -99,15 +99,17 @@ logic will be defined later.
 
 Check these before turning on **Control active**:
 
-- [ ] Input of the thermostat 1 Mini (.206–.210) in **Detached** mode (already
-      done: only to be checked).
-- [ ] **Auto OFF = 600 s** on the output of the thermostat 1 Mini. Every
-      `turn_on` from Home Assistant restarts the timer, so if Home Assistant
-      stops, every forcing ends within 10 minutes.
-- [ ] Script **TA1** changed so that the zone demand is **input OR output** of
-      the 1 Mini. This change is outside the scope of this project.
-- [ ] The required Shelly entities are enabled in Home Assistant: detached
-      inputs, limit switches, Text 200.
+- [ ] The thermostat demand of every zone is read independently of its
+      forcing output (for example an input in **detached** mode), so that
+      forcing a zone does not change its natural demand.
+- [ ] **Auto OFF = 600 s** on every forcing output. Every `turn_on` from Home
+      Assistant restarts the timer, so if Home Assistant stops, every forcing
+      ends within 10 minutes.
+- [ ] The valve and heat pump control treats the zone demand as **thermostat
+      demand OR forcing output**. This change is outside the scope of this
+      project.
+- [ ] All the required entities are enabled in Home Assistant: thermostat
+      demand sensors, forcing outputs, limit switches, valve status (if used).
 
 ## Configuration
 
@@ -124,7 +126,7 @@ Every change reloads the integration.
 
 | Field | Default | Notes |
 |---|---|---|
-| Valve actuator | — | Switch of the TA1 Shelly (.211). Only read, never commanded. |
+| Valve actuator | — | Switch that shows whether the heat pump is on. Only read, never commanded. |
 | Cycle duration | 60 s | 10–120 s: it must stay well below the valve closing time (> 3 min). |
 | Minimum run time | 60 min | |
 | Aggregation engage threshold | 0.2 °C | |
@@ -151,11 +153,11 @@ Every change reloads the integration.
 | Field | Default | Notes |
 |---|---|---|
 | Name | — | e.g. Living. |
-| Thermostat | — | `climate` (Avatto WT410). |
-| Thermostat input | — | 1 Mini input (natural demand). |
-| Forcing output | — | 1 Mini output. Owned by the integration: do not use it elsewhere. |
-| Valve limit switch | — | Shelly 2PM. |
-| Valve status (Text 200) | — | Optional. |
+| Thermostat | — | `climate` (current temperature and setpoint). |
+| Thermostat demand | — | Binary sensor on when the thermostat calls (natural demand). |
+| Forcing output | — | Switch in parallel with the thermostat. Owned by the integration: do not use it elsewhere. |
+| Valve limit switch | — | Binary sensor on when the zone valve is open. |
+| Valve status (optional) | — | Text entity. If it contains `GUASTO` or `ERRORE`: anomaly and system state `Error`. It does not affect forcing. |
 | Boost re-entry delta | 0.5 °C | |
 | Minimum temperature | 15 °C | Below it: anomaly (notification only). |
 | Maximum temperature | 30 °C | Safety limit: the zone is never forced at or above it. |
@@ -166,8 +168,8 @@ Every change reloads the integration.
 | Field | Notes |
 |---|---|
 | Name | e.g. Attic. |
-| AirLeaf thermostats | 1 to 3 `climate` entities. |
-| Demand limit switch | Channel 1 limit switch of the Shelly 2PM .204. |
+| Thermostats | 1 to 3 `climate` entities, used only for the estimates. |
+| Demand limit switch | Binary sensor on when the attic calls for heat (for example its valve limit switch). |
 
 ### Notifications
 
@@ -204,10 +206,11 @@ on at the first installation.
 
 | Entity | Type | Notes |
 |---|---|---|
-| Natural demand | binary sensor | The 1 Mini input. |
+| Natural demand | binary sensor | The thermostat demand sensor. |
 | Forced | binary sensor | |
 | Forcing reason | sensor | `None`, `Aggregation`, `Minimum run time`, `Boost` or their combinations. |
-| Distance from setpoint | sensor (°C) | Setpoint − temperature. |
+| Current temperature | sensor (°C) | The thermostat temperature read in the last cycle. |
+| Distance from setpoint | sensor (°C) | Temperature − setpoint: negative below the setpoint, positive above it. |
 | Dead time | sensor (min), diagnostic | 7-day mean. |
 | Heating rate | sensor (°C/h), diagnostic | 7-day mean. |
 | Measured on threshold | sensor (°C), diagnostic | Temperature − setpoint when the thermostat starts calling. |
@@ -215,7 +218,7 @@ on at the first installation.
 
 ### Attic (only if configured)
 
-For every AirLeaf thermostat: **Dead time {thermostat}** and **Heating rate
+For every attic thermostat: **Dead time {thermostat}** and **Heating rate
 {thermostat}** (diagnostic).
 
 The estimates are `unknown` until the first valid measurement. Their
@@ -229,10 +232,10 @@ active is off.
 
 - **Boost**: one at the start and one at the end, with the filtered surplus
   and the zones involved.
-- **Anomalies**: Text 200 fault, unavailable entities (zone, valve actuator,
-  attic limit switch, grid sensor, all zones), temperature below the minimum,
-  zone at the maximum temperature, heat pump stopped before the minimum run
-  time (with the cause), forced zone not heating.
+- **Anomalies**: valve status fault, unavailable entities (zone, valve
+  actuator, attic limit switch, grid sensor, all zones), temperature below the
+  minimum, zone at the maximum temperature, heat pump stopped before the
+  minimum run time (with the cause), forced zone not heating.
 
   A zone is "not heating" when it is forced, its valve is open, the heat pump
   is on and its temperature has not risen within twice its estimated dead
@@ -279,11 +282,11 @@ checklist](#system-prerequisites-checklist) and with the DEBUG log enabled.
 2. **Forcing.** Turn on **Control active**. Raise the setpoint of a zone until
    its thermostat calls and the heat pump starts. Then lower it until the
    thermostat stops calling. The zone must become **Forced** with reason
-   `Minimum run time`. Its 1 Mini output must be on and renewed every cycle
+   `Minimum run time`. Its forcing output must be on and renewed every cycle
    (one `turn_on` per cycle in the log). The valve and the heat pump must stay
-   on through TA1.
+   on through the existing valve control.
 3. **Fallback.** While a zone is forced, stop Home Assistant or disable the
-   integration. The 1 Mini output must turn off by itself within 10 minutes
+   integration. The forcing output must turn off by itself within 10 minutes
    (Auto OFF).
 4. **Restart during the minimum run time.** Restart Home Assistant while
    **Minimum run time remaining** is above zero. After the restart the log

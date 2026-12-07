@@ -3,15 +3,15 @@
 [English](README.md)
 
 Integrazione custom per Home Assistant che fa da **supervisore** a un impianto
-di riscaldamento multizona a pompa di calore, basato su dispositivi Shelly e
-sullo script **TA1** esistente. **Solo riscaldamento**: non c'è alcuna logica
-di raffrescamento.
+di riscaldamento multizona a pompa di calore. **Solo riscaldamento**: non c'è
+alcuna logica di raffrescamento.
 
-L'integrazione non sostituisce i termostati né TA1. Legge le zone e, quando
-conviene, **forza** alcune zone tramite l'uscita libera del loro Shelly 1 Mini.
-Gli obiettivi sono meno accensioni della pompa di calore (aggregazione e tempo
+L'integrazione non sostituisce i termostati né la gestione esistente di valvole
+e pompa di calore. Legge le zone e, quando conviene, **forza** alcune zone
+tramite un'uscita dedicata collegata in parallelo al loro termostato. Gli
+obiettivi sono meno accensioni della pompa di calore (aggregazione e tempo
 minimo) e più autoconsumo fotovoltaico (boost FV). Non comanda mai
-l'**Attuatore valvole** (l'uscita del TA1 che accende la pompa di calore).
+l'**Attuatore valvole** (lo switch che accende la pompa di calore).
 
 ## Indice
 
@@ -33,11 +33,11 @@ l'**Attuatore valvole** (l'uscita del TA1 che accende la pompa di calore).
 
 Un ciclo di controllo gira ogni 60 s (configurabile, 10–120 s) e, nell'ordine:
 
-1. **Legge e valida** tutte le entità. Una zona con termostato, ingresso o
-   uscita del 1 Mini non disponibili viene **esclusa**: non viene mai forzata e
-   si genera un'anomalia. Generano un'anomalia anche uno stato valvola
-   (Text 200) che contiene `GUASTO` o `ERRORE` e una temperatura sotto la
-   minima della zona. La temperatura bassa viene solo notificata: non c'è
+1. **Legge e valida** tutte le entità. Una zona con termostato, sensore di
+   richiesta o uscita di forzatura non disponibili viene **esclusa**: non viene
+   mai forzata e si genera un'anomalia. Generano un'anomalia anche uno stato
+   valvola che contiene `GUASTO` o `ERRORE` e una temperatura sotto la minima
+   della zona. La temperatura bassa viene solo notificata: non c'è
    antigelo.
 2. **Traccia l'accensione della pompa di calore.** Lo stato della PdC si legge
    dall'Attuatore valvole. L'istante di avvio viene salvato, quindi il tempo
@@ -60,20 +60,20 @@ Un ciclo di controllo gira ogni 60 s (configurabile, 10–120 s) e, nell'ordine:
    lontano almeno quanto il tempo minimo e, se configurata, una nuvolosità
    prevista ≤ 70 %. Durante il boost viene forzata ogni zona sotto la propria
    temperatura di boost.
-6. **Attuazione.** Le zone forzate ricevono `switch.turn_on` sull'uscita del
-   1 Mini **a ogni ciclo**, che rinnova l'Auto OFF dello Shelly. Le zone non
-   più forzate ricevono `switch.turn_off`. Una zona non viene mai forzata alla
-   temperatura massima o sopra.
-7. **Stimatore** (solo diagnostica). Per ogni zona e ogni termostato AirLeaf
-   misura tempo morto e velocità di riscaldamento, e per ogni zona le soglie
-   reali di intervento del termostato. I valori esposti sono medie degli
-   ultimi 7 giorni.
+6. **Attuazione.** Le zone forzate ricevono `switch.turn_on` sull'uscita di
+   forzatura **a ogni ciclo**, che rinnova il timer Auto OFF dell'uscita. Le
+   zone non più forzate ricevono `switch.turn_off`. Una zona non viene mai
+   forzata alla temperatura massima o sopra.
+7. **Stimatore** (solo diagnostica). Per ogni zona e ogni termostato della
+   mansarda misura tempo morto e velocità di riscaldamento, e per ogni zona le
+   soglie reali di intervento del termostato. I valori esposti sono medie
+   degli ultimi 7 giorni.
 
 Con **Controllo attivo** spento l'integrazione continua a leggere, calcolare,
 stimare, scrivere i log e notificare, ma **non invia alcun comando**: il log
 DEBUG mostra cosa avrebbe fatto.
 
-La **mansarda** (fancoil con termostati AirLeaf) è facoltativa. La sua
+La **mansarda** (una zona con termostati propri) è facoltativa. La sua
 richiesta conta per l'accensione della PdC, il tempo minimo e lo stato del
 sistema. Non può essere forzata, quindi non riceve forzature, aggregazione o
 boost. La sua logica specifica sarà definita in seguito.
@@ -83,11 +83,13 @@ boost. La sua logica specifica sarà definita in seguito.
 - Home Assistant **2026.12.0** o successivo.
 - Temperature in **°C**. Con un altro sistema di unità l'integrazione scrive un
   avviso nel log e non converte nulla.
-- Per ogni zona: un termostato `climate`, uno Shelly 1 Mini con il contatto
-  del termostato sull'ingresso (`binary_sensor`) e l'uscita libera (`switch`),
-  e il finecorsa della valvola (`binary_sensor`). Lo stato valvola Text 200 è
-  facoltativo.
-- L'Attuatore valvole: lo `switch` dello Shelly del TA1 (.211).
+- Per ogni zona: un termostato `climate`, un `binary_sensor` acceso quando il
+  termostato chiama (richiesta naturale), uno `switch` libero collegato in
+  parallelo al termostato (uscita di forzatura) e il finecorsa della valvola
+  (`binary_sensor`). Un'entità con lo stato valvola (`text` o `sensor`) è
+  facoltativa.
+- L'Attuatore valvole: uno `switch` acceso mentre la pompa di calore è in
+  funzione.
 - Facoltativi: un sensore di potenza dello scambio con la rete (W o kW),
   un'entità `weather` con previsioni orarie, `sun.sun`, azioni o entità di
   notifica.
@@ -105,15 +107,19 @@ boost. La sua logica specifica sarà definita in seguito.
 
 Da verificare prima di accendere **Controllo attivo**:
 
-- [ ] Ingresso dei 1 Mini termostato (.206–.210) in modalità **Detached** (già
-      fatto: solo da verificare).
-- [ ] **Auto OFF = 600 s** sull'uscita dei 1 Mini termostato. Ogni `turn_on`
-      da Home Assistant fa ripartire il timer, quindi se Home Assistant si
-      ferma ogni forzatura cade entro 10 minuti.
-- [ ] Script **TA1** modificato perché la richiesta di zona sia **ingresso OR
-      uscita** del 1 Mini. La modifica è fuori dallo scopo di questo progetto.
-- [ ] Entità Shelly necessarie abilitate in Home Assistant: ingressi
-      detached, finecorsa, Text 200.
+- [ ] La richiesta del termostato di ogni zona viene letta in modo
+      indipendente dalla sua uscita di forzatura (per esempio un ingresso in
+      modalità **detached**), così forzare una zona non cambia la sua richiesta
+      naturale.
+- [ ] **Auto OFF = 600 s** su ogni uscita di forzatura. Ogni `turn_on` da Home
+      Assistant fa ripartire il timer, quindi se Home Assistant si ferma ogni
+      forzatura cade entro 10 minuti.
+- [ ] La gestione di valvole e pompa di calore considera come richiesta di
+      zona **richiesta del termostato OR uscita di forzatura**. La modifica è
+      fuori dallo scopo di questo progetto.
+- [ ] Tutte le entità necessarie sono abilitate in Home Assistant: sensori di
+      richiesta dei termostati, uscite di forzatura, finecorsa, stato valvola
+      (se usato).
 
 ## Configurazione
 
@@ -130,7 +136,7 @@ Ogni modifica ricarica l'integrazione.
 
 | Campo | Default | Note |
 |---|---|---|
-| Attuatore valvole | — | Switch dello Shelly del TA1 (.211). Solo letto, mai comandato. |
+| Attuatore valvole | — | Switch che indica se la pompa di calore è accesa. Solo letto, mai comandato. |
 | Durata del ciclo | 60 s | 10–120 s: deve restare ben sotto il tempo di chiusura delle valvole (> 3 min). |
 | Tempo minimo di funzionamento | 60 min | |
 | Soglia di aggancio aggregazione | 0,2 °C | |
@@ -157,11 +163,11 @@ Ogni modifica ricarica l'integrazione.
 | Campo | Default | Note |
 |---|---|---|
 | Nome | — | Per esempio Living. |
-| Termostato | — | `climate` (Avatto WT410). |
-| Ingresso termostato | — | Ingresso del 1 Mini (richiesta naturale). |
-| Uscita di forzatura | — | Uscita del 1 Mini. Appartiene all'integrazione: non usarla altrove. |
-| Finecorsa valvola | — | Shelly 2PM. |
-| Stato valvola (Text 200) | — | Facoltativo. |
+| Termostato | — | `climate` (temperatura attuale e setpoint). |
+| Richiesta termostato | — | Binary sensor acceso quando il termostato chiama (richiesta naturale). |
+| Uscita di forzatura | — | Switch in parallelo al termostato. Appartiene all'integrazione: non usarla altrove. |
+| Finecorsa valvola | — | Binary sensor acceso quando la valvola della zona è aperta. |
+| Stato valvola (opzionale) | — | Entità testo. Se contiene `GUASTO` o `ERRORE`: anomalia e stato del sistema `Errore`. Non influisce sulle forzature. |
 | Delta di rientro boost | 0,5 °C | |
 | Temperatura minima | 15 °C | Sotto questo valore: anomalia (solo notifica). |
 | Temperatura massima | 30 °C | Limite di sicurezza: la zona non viene mai forzata a questa temperatura o sopra. |
@@ -172,8 +178,8 @@ Ogni modifica ricarica l'integrazione.
 | Campo | Note |
 |---|---|
 | Nome | Per esempio Mansarda. |
-| Termostati AirLeaf | Da 1 a 3 entità `climate`. |
-| Finecorsa richiesta | Finecorsa del canale 1 dello Shelly 2PM .204. |
+| Termostati | Da 1 a 3 entità `climate`, usate solo per le stime. |
+| Finecorsa richiesta | Binary sensor acceso quando la mansarda chiede calore (per esempio il finecorsa della sua valvola). |
 
 ### Notifiche
 
@@ -210,10 +216,11 @@ sono accesi alla prima installazione.
 
 | Entità | Tipo | Note |
 |---|---|---|
-| Richiesta naturale | binary sensor | L'ingresso del 1 Mini. |
+| Richiesta naturale | binary sensor | Il sensore di richiesta del termostato. |
 | Forzata | binary sensor | |
 | Ragione forzatura | sensore | `Nessuna`, `Aggregazione`, `Tempo minimo`, `Boost` o le loro combinazioni. |
-| Distanza dal setpoint | sensore (°C) | Setpoint − temperatura. |
+| Temperatura attuale | sensore (°C) | La temperatura del termostato letta nell'ultimo ciclo. |
+| Distanza dal setpoint | sensore (°C) | Temperatura − setpoint: negativa sotto il setpoint, positiva sopra. |
 | Tempo morto | sensore (min), diagnostica | Media degli ultimi 7 giorni. |
 | Velocità di riscaldamento | sensore (°C/h), diagnostica | Media degli ultimi 7 giorni. |
 | Soglia di accensione misurata | sensore (°C), diagnostica | Temperatura − setpoint quando il termostato inizia a chiamare. |
@@ -221,8 +228,8 @@ sono accesi alla prima installazione.
 
 ### Mansarda (solo se configurata)
 
-Per ogni termostato AirLeaf: **Tempo morto {termostato}** e **Velocità di
-riscaldamento {termostato}** (diagnostica).
+Per ogni termostato della mansarda: **Tempo morto {termostato}** e
+**Velocità di riscaldamento {termostato}** (diagnostica).
 
 Le stime valgono `sconosciuto` fino alla prima misura valida. Gli attributi
 indicano i giorni con dati e il numero di misure.
@@ -234,10 +241,11 @@ della sua categoria. Le notifiche partono anche con Controllo attivo spento.
 
 - **Boost**: una all'inizio e una alla fine, con il surplus filtrato e le
   zone coinvolte.
-- **Anomalie**: guasto dal Text 200, entità non disponibili (zona, Attuatore
-  valvole, finecorsa della mansarda, sensore di rete, tutte le zone),
-  temperatura sotto la minima, zona alla temperatura massima, PdC spenta prima
-  del tempo minimo (con la causa), zona forzata che non si scalda.
+- **Anomalie**: guasto dallo stato valvola, entità non disponibili (zona,
+  Attuatore valvole, finecorsa della mansarda, sensore di rete, tutte le
+  zone), temperatura sotto la minima, zona alla temperatura massima, PdC
+  spenta prima del tempo minimo (con la causa), zona forzata che non si
+  scalda.
 
   Una zona "non si scalda" quando è forzata, la sua valvola è aperta, la PdC è
   accesa e la temperatura non è salita entro il doppio del tempo morto stimato
@@ -285,11 +293,11 @@ attivo.
 2. **Forzatura.** Accendi **Controllo attivo**. Alza il setpoint di una zona
    finché il termostato chiama e la PdC si accende, poi abbassalo finché il
    termostato smette di chiamare. La zona deve diventare **Forzata** con
-   ragione `Tempo minimo`. L'uscita del suo 1 Mini deve essere accesa e
+   ragione `Tempo minimo`. La sua uscita di forzatura deve essere accesa e
    rinnovata a ogni ciclo (un `turn_on` per ciclo nel log). Valvola e PdC
-   devono restare accese tramite TA1.
+   devono restare accese tramite la gestione esistente delle valvole.
 3. **Ricaduta.** Con una zona forzata, ferma Home Assistant o disattiva
-   l'integrazione. L'uscita del 1 Mini deve spegnersi da sola entro 10 minuti
+   l'integrazione. L'uscita di forzatura deve spegnersi da sola entro 10 minuti
    (Auto OFF).
 4. **Riavvio durante il tempo minimo.** Riavvia Home Assistant mentre **Tempo
    minimo residuo** è sopra zero. Dopo il riavvio il log riporta `Run state

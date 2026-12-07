@@ -470,7 +470,7 @@ async def test_boost_start_and_end_with_entities(
     assert "Boost started: filtered surplus" in caplog.text
     assert "zones: Zone 1" in caplog.text
 
-    # TA1 opens the valve and starts the heat pump (zone 1 output on, as if
+    # The valve opens and the heat pump starts (zone 1 output on, as if
     # commanded); then the surplus is gone (grid import 1 kW)
     set_zone(hass, 1, t=21.0, sp=21.0, output=True)
     hass.states.async_set(VALVE_ACTUATOR, STATE_ON)

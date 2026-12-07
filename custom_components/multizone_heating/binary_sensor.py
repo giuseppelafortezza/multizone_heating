@@ -2,7 +2,7 @@
 
 Global, only with a grid sensor (REQUIREMENTS 10.2): boost active and the
 "boost available" diagnostic (10.13).
-Per zone: natural demand ``R_z`` (1 Mini input, as read in the cycle) and
+Per zone: natural demand ``R_z`` (thermostat demand, as read in the cycle) and
 forced ``F_z``.
 """
 

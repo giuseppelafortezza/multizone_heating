@@ -11,10 +11,10 @@ Every cycle:
    hour (``weather.get_forecasts``, cached for 15 minutes, never at night);
 2. calls the pure :func:`~.engine.decide`;
 3. if "Control active" is on, executes the commands (``switch.turn_on`` /
-   ``switch.turn_off`` on the 1 Mini outputs, REQUIREMENTS 4.6); otherwise it
-   only logs them ("would have done");
+   ``switch.turn_off`` on the zone forcing outputs, REQUIREMENTS 4.6); otherwise
+   it only logs them ("would have done");
 4. feeds the :class:`~.estimator.Estimator` with one sample per zone and per
-   AirLeaf thermostat (REQUIREMENTS 5, phase 6);
+   attic thermostat (REQUIREMENTS 5, phase 6);
 5. logs events, anomalies (also "forced zone not heating") and changes, plus
    one DEBUG line per zone with the inputs and the decision;
 6. hands the cycle to the :class:`~.notify.Notifier` (boost, anomalies,
@@ -23,8 +23,8 @@ Every cycle:
    notification de-duplication data when they change (REQUIREMENTS 4.2, 5,
    7, 10.10).
 
-The loop starts once Home Assistant has started, so that the Shelly and Tuya
-entities are already loaded. The run state is restored on the first cycle in
+The loop starts once Home Assistant has started, so that the entities of the
+other integrations are already loaded. The run state is restored on the first cycle in
 which the valve actuator is available (REQUIREMENTS 4.2). Until then no
 command is sent to the outputs (REQUIREMENTS 10.24): with the heat pump state
 unknown the engine would treat it as off and could turn off an output needed
@@ -165,7 +165,7 @@ if TYPE_CHECKING:
 
 SWITCH_DOMAIN = "switch"
 
-# Upper bound for a single switch service call (Shelly RPC is local and fast)
+# Upper bound for a single switch service call (keeps the cycle responsive)
 SERVICE_CALL_TIMEOUT = 10.0  # s
 
 # Anomalies reported by a single cycle (not a persistent condition): they are
@@ -372,7 +372,7 @@ class CycleData:
     """Result of a cycle: the engine input snapshot and its decisions.
 
     ``estimates`` holds the exposed estimator values by subject (zone id or
-    AirLeaf climate entity id); ``estimator_anomalies`` the "forced zone not
+    attic climate entity id); ``estimator_anomalies`` the "forced zone not
     heating" anomalies of the cycle (REQUIREMENTS 5, 7).
     """
 
@@ -388,7 +388,7 @@ class CycleData:
 
 
 class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
-    """Run the control cycle and own the 1 Mini outputs of the zones."""
+    """Run the control cycle and own the forcing outputs of the zones."""
 
     config_entry: MultizoneHeatingConfigEntry
 
@@ -441,7 +441,7 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
         self._control_active = stored.get(KEY_CONTROL_ACTIVE) is True
         self._switches = parse_switches(stored.get(KEY_SWITCHES))
         self._estimator = Estimator.from_dict(stored.get(KEY_ESTIMATOR))
-        # Zones or AirLeaf removed from the configuration: forget their data
+        # Zones or attic thermostats removed from the configuration: forget them
         self._estimator.retain(self.estimator_subjects)
         self._notifier.restore(stored.get(KEY_NOTIFICATIONS))
         self._last_saved = stored or None
@@ -492,7 +492,7 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
         """Schedule the next cycle, but never before Home Assistant has started.
 
         The entities subscribe when they are added, which during startup can
-        happen well before the Shelly and Tuya entities are loaded.
+        happen well before the entities of the other integrations are loaded.
         """
         if self._started:
             super()._schedule_refresh()
@@ -501,7 +501,7 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
     async def async_shutdown(self) -> None:
         """Stop the cycle and save the pending run state.
 
-        The 1 Mini outputs are intentionally left as they are: the integration
+        The forcing outputs are intentionally left as they are: the integration
         reloads at every configuration change, and if Home Assistant stops the
         outputs fall back within 10 minutes thanks to their Auto OFF.
         """
@@ -528,7 +528,7 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
             return
         self._control_active = active
         if active:
-            LOGGER.info("Control active: the 1 Mini outputs are now commanded")
+            LOGGER.info("Control active: the zone forcing outputs are now commanded")
         else:
             LOGGER.info(
                 "Control inactive: no command is sent; outputs left on fall "
@@ -587,7 +587,7 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
 
     @property
     def estimator_subjects(self) -> list[str]:
-        """Return the estimator subjects: zone ids and AirLeaf climate ids."""
+        """Return the estimator subjects: zone ids and attic climate ids."""
         subjects = list(self.config.zones)
         if self.config.attic is not None:
             subjects.extend(self.config.attic.climates)
@@ -596,7 +596,7 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
     def _estimator_samples(
         self, state: EngineState, decisions: Decisions
     ) -> dict[str, Sample]:
-        """Build one estimator sample per zone and per AirLeaf thermostat."""
+        """Build one estimator sample per zone and per attic thermostat."""
         samples: dict[str, Sample] = {}
         for zone_id, zone in self.config.zones.items():
             reading = state.zones[zone_id]
@@ -649,7 +649,7 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
         return self._estimator.no_heat_timeout(subject, today)
 
     def _subject_name(self, subject: str) -> str:
-        """Return the zone name, or the AirLeaf climate entity id."""
+        """Return the zone name, or the attic climate entity id."""
         zone = self.config.zones.get(subject)
         return zone.name if zone is not None else subject
 

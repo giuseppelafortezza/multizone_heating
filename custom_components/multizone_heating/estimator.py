@@ -1,7 +1,7 @@
 """Pure estimator of the thermal behaviour (REQUIREMENTS section 5, phase 6).
 
 This module must not import Home Assistant. The controller feeds one
-:class:`Sample` per cycle and per *subject* (a controllable zone, or one AirLeaf
+:class:`Sample` per cycle and per *subject* (a controllable zone, or one
 thermostat of the attic) to :meth:`Estimator.update`, which returns the values
 recorded in that cycle, the events to log and the "forced zone not heating"
 anomalies (REQUIREMENTS 7).
@@ -83,10 +83,10 @@ class Sample:
     now: datetime
     today: date  # local date: daily aggregates
     temperature: float | None
-    valve_open: bool | None  # V_z; for the attic the .204 ch1 limit switch
+    valve_open: bool | None  # V_z; for the attic its demand limit switch
     pdc_on: bool | None
     setpoint: float | None = None
-    request: bool | None = None  # R_z; None for the AirLeaf (no hysteresis)
+    request: bool | None = None  # R_z; None for the attic (no hysteresis)
     forced: bool = False  # F_z in this cycle (anomaly "not heating")
 
 
