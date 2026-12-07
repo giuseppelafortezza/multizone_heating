@@ -4,8 +4,8 @@
 |---|---|---|
 | 0 | Scheletro repo, REQUIREMENTS, PROGRESS, `.clinerules`, manifest, hacs.json, CI | ✅ Completata (commit `1a6bbc5`) |
 | 1 | Config flow, subentries zone e mansarda, options, traduzioni | ✅ Completata (commit `95da184`) |
-| 2 | `engine.py` + test | ✅ Completata — in attesa di approvazione |
-| 3 | `controller.py` | ⏳ Da fare |
+| 2 | `engine.py` + test | ✅ Completata (commit `23befc8`) |
+| 3 | `controller.py` | ✅ Completata — in attesa di approvazione |
 | 4 | Entità | ⏳ Da fare |
 | 5 | Boost | ⏳ Da fare |
 | 6 | `estimator.py` + storage + diagnostica + test | ⏳ Da fare |
@@ -136,3 +136,46 @@
 1. Segnaposto `OWNER` (Fase 0, punto 1) ancora da sostituire prima del primo push.
 2. Test su HA 2026.10.4 invece di 2026.12 (Fase 1, punto 2).
 3. Azione HACS dopo il Marketplace (Fase 0, punto 3): da controllare al primo push.
+
+---
+
+## Fase 3 — `controller.py` (loop, lettura, attuazione, persistenza)
+
+### Fatto
+- `custom_components/multizone_heating/storage.py` (nuovo): wrapper tipizzato su `helpers.storage.Store`, chiave `multizone_heating.<entry_id>`, versione 1. Contenuto: `{"engine": EngineMemory.as_dict(), "control_active": bool}`; dati mancanti o non validi → dizionario vuoto. Nella Fase 6 si aggiungerà la sezione dello stimatore.
+- `custom_components/multizone_heating/controller.py` (nuovo):
+  - `build_config()`: costruisce `EngineParams` da `entry.options` e dai subentry. Id zona = `subentry_id` (stabile); il titolo serve solo nei log. Mansarda letta dal subentry `attic`, se presente.
+  - `MultizoneHeatingController(DataUpdateCoordinator[Decisions])`, `update_interval` = durata del ciclo; `data` = `Decisions` dell'ultimo ciclo (base per le entità della Fase 4).
+  - Avvio: `async_load()` carica lo `Store`; `async_start()` usa `async_at_started`, quindi il primo ciclo parte solo con HA avviato. Un listener interno tiene il ciclo attivo anche senza entità; i cicli non si sovrappongono (il successivo è programmato a fine ciclo).
+  - Lettura: `climate` (`current_temperature`, `temperature`), ingresso, uscita, finecorsa e Attuatore valvole (`on`/`off` → `True`/`False`, `unavailable`/`unknown`/assente → `None`), Text 200 come stringa, finecorsa della mansarda. `now` = UTC, `today` = data locale.
+  - Ripristino (4.2, 10.10): al primo ciclo con l'Attuatore valvole disponibile, con `restore_memory()` (`last_changed` dell'Attuatore se manca l'istante salvato). Finché resta non disponibile la memoria viene ricostruita a ogni ciclo dai dati salvati, nulla viene sovrascritto e c'è un solo WARNING nel log.
+  - Attuazione (4.6): con Controllo attivo, `switch.turn_on` / `switch.turn_off` uno alla volta nell'ordine del motore, `blocking=True`, timeout 10 s per comando; un errore viene registrato come ERROR e non ferma gli altri comandi. `turn_on` ripetuto a ogni ciclo (rinnovo dell'Auto OFF). Con Controllo disattivo: solo DEBUG "would have done: …".
+  - "Controllo attivo": proprietà `control_active` e `async_set_control_active()`, persistito nello `Store` (lo switch della Fase 4 si appoggerà qui).
+  - Persistenza: salvataggio solo quando i dati persistenti cambiano, più un salvataggio finale allo scaricamento.
+  - Log (base, da completare in Fase 7): DEBUG riepilogo di ogni ciclo e dati caricati/salvati; INFO avvio, ripristino, avvio/arresto PdC, cambi delle zone forzate e delle ragioni, cambi di stato del sistema, attivazione/disattivazione del controllo, anomalia risolta; WARNING quando un'anomalia compare (non a ogni ciclo; "tempo minimo non rispettato" ogni volta che si verifica); INFO per i controlli tramonto/nuvole senza dati (`NO_DATA`).
+  - Unità: se HA non usa °C → WARNING all'avvio, nessuna conversione (gli attributi `climate` sono già nell'unità di sistema).
+- `__init__.py`: `MultizoneHeatingData(controller)` in `entry.runtime_data`; caricamento dello `Store` e avvio del ciclo in `async_setup_entry`; arresto tramite `async_shutdown` del coordinator (registrato su `async_on_unload`); nuovo `async_remove_entry` che cancella il file salvato quando la voce viene eliminata.
+- Test: `tests/test_controller.py` (5 test, con `async_mock_service` e `hass_storage`): controllo disattivo senza comandi poi attivo con `turn_on` ripetuto e persistenza dell'interruttore; spegnimento all'avvio di un'uscita accesa senza ragione; riavvio durante il tempo minimo; riavvio con PdC spenta (stato salvato azzerato); ripristino rimandato con Attuatore non disponibile.
+
+### Verifiche
+- `.venv/bin/ruff check .` → pulito; `.venv/bin/ruff format --check .` → pulito.
+- `.venv/bin/pytest` → **80 passed**.
+- Log controllati con `log_cli` a livello DEBUG.
+
+### Decisioni prese
+- **Controllo attivo alla prima installazione: spento** (passo 1 della checklist di messa in servizio).
+- **Spegnimento del controllo: nessun comando** (requisito 1); le uscite già accese cadono entro 10 minuti per l'Auto OFF.
+- **Ricarica/scaricamento: le uscite non vengono spente** (ricarica a ogni modifica di configurazione; Auto OFF come protezione).
+- **Boost disattivato** (`boost_enabled=False`) fino alla Fase 5.
+- **Temperature sempre in °C**: con unità di sistema diversa solo WARNING, nessuna conversione.
+- `async_setup_entry` resta `-> bool`: HA 2026.10.4 (versione dei test) registra un errore se non riceve un booleano.
+- Timeout di 10 s per ogni chiamata `switch` (Shelly locale), per non bloccare il ciclo.
+
+### Cosa resta
+- Fase 4: entità (`CoordinatorEntity` sul controller), switch "Controllo attivo" collegato a `async_set_control_active()`, `icons.json`.
+
+### Problemi aperti
+1. Segnaposto `OWNER` (Fase 0, punto 1) ancora da sostituire prima del primo push.
+2. Test su HA 2026.10.4 invece di 2026.12 (Fase 1, punto 2). Con il plugin per la 2026.12 verificare anche il tipo restituito da `async_setup_entry` / `async_unload_entry` (nel core da ottobre 2026 restituiscono `None`).
+3. Azione HACS dopo il Marketplace (Fase 0, punto 3): da controllare al primo push.
+4. **Attuatore valvole non disponibile all'avvio**: il motore usa l'ultimo stato noto, che subito dopo un riavvio non c'è e quindi vale "spenta". Se in quel momento un'uscita è accesa, il motore la spegne; le zone vengono riforzate al primo ciclo con l'Attuatore disponibile. Il caso è limitato dall'avvio dopo `async_at_started`; da valutare in Fase 8 se serve sospendere i comandi finché l'Attuatore non è disponibile.

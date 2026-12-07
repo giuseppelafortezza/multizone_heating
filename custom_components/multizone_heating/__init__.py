@@ -8,11 +8,15 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .const import LOGGER
+from .controller import MultizoneHeatingController
+from .storage import MultizoneHeatingStore
 
 
 @dataclass
 class MultizoneHeatingData:
-    """Runtime data stored on the config entry (filled in later phases)."""
+    """Runtime data stored on the config entry."""
+
+    controller: MultizoneHeatingController
 
 
 type MultizoneHeatingConfigEntry = ConfigEntry[MultizoneHeatingData]
@@ -22,19 +26,31 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: MultizoneHeatingConfigEntry
 ) -> bool:
     """Set up Multizone Heating from a config entry."""
-    entry.runtime_data = MultizoneHeatingData()
+    controller = MultizoneHeatingController(hass, entry)
+    await controller.async_load()
+    entry.runtime_data = MultizoneHeatingData(controller=controller)
     # Single reload mechanism: options changes and subentry add/update/remove
     # all fire the update listeners. Therefore the flows must not use
     # OptionsFlowWithReload or async_update_reload_and_abort.
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+    # The cycle starts once Home Assistant has started; the coordinator stops
+    # it on unload (async_shutdown is registered with entry.async_on_unload).
+    controller.async_start()
     return True
 
 
 async def async_unload_entry(
     hass: HomeAssistant, entry: MultizoneHeatingConfigEntry
 ) -> bool:
-    """Unload a config entry."""
+    """Unload a config entry (the 1 Mini outputs are left as they are)."""
     return True
+
+
+async def async_remove_entry(
+    hass: HomeAssistant, entry: MultizoneHeatingConfigEntry
+) -> None:
+    """Remove the stored data when the config entry is deleted."""
+    await MultizoneHeatingStore(hass, entry.entry_id).async_remove()
 
 
 async def _async_update_listener(
