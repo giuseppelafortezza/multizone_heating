@@ -12,6 +12,7 @@
 | 7 | Notifiche e log | ✅ Completata (commit `32fc77c`) |
 | 8 | Revisione, README, checklist | ✅ Completata |
 | 9 | Migliorie richieste dopo il primo uso: distanza con segno, temperatura attuale, stringhe generiche, Text 200 | ✅ Completata (in attesa di commit) |
+| 10 | Esiti CI dopo il primo push: categoria nel manifest, `actions/checkout` su Node 24, descrizione e topic | ✅ Completata (in attesa di commit; descrizione e topic a cura dell'utente) |
 
 ---
 
@@ -534,6 +535,37 @@ Proposta A–O approvata dall'utente; "Attuatore valvole", "Mansarda" e `GUASTO`
 ### Cosa resta
 - Commit della Fase 9 (utente).
 - Dopo l'aggiornamento in HA: controllare le nuove etichette nelle pagine Zona e Mansarda e il segno di "Distanza dal setpoint".
+
+### Problemi aperti
+- Invariati rispetto alla Fase 8.
+
+---
+
+## Fase 10 — Esiti della CI dopo il primo push
+
+Esiti segnalati dall'utente: HACS 2/9 controlli falliti (`description`, `topics`) più l'avviso "manifest has no categories"; hassfest con l'avviso "Node.js 20 is deprecated" su `actions/checkout@v4`.
+
+### Fatto
+- `custom_components/multizone_heating/manifest.json`: nuova chiave `"categories": ["climate.thermostats_heating"]` (dopo `name`, poi ordine alfabetico come le altre chiavi).
+- `.github/workflows/validate.yml`: `actions/checkout@v4` → `actions/checkout@v7`.
+
+### Verifiche
+- Documentazione attuale letta:
+  - categorie: https://contributors.home-assistant.io/core/integrations/categories/ e `.../core/integrations/manifest/`. `categories` è una lista da 1 a 3 valori, il primo è la categoria principale; facoltativa per le integrazioni custom; l'azione HACS fallisce con un valore sconosciuto, quindi il valore è copiato dall'elenco ufficiale. `climate.thermostats_heating` = "Thermostats & heating".
+  - `actions/checkout`: ultima release v7.0.1; `runs.using: node24` in `action.yml` di v5, v6 e v7. Unica novità di v7 che cambia il comportamento: blocca il checkout di PR da fork con `pull_request_target`/`workflow_run`, che il workflow non usa.
+  - HACS "Check repository": servono descrizione, issue abilitate e topic (nessun valore obbligatorio). Sono impostazioni del repository su GitHub, non file.
+- HA 2026.10.4 (versione dei test) non legge `categories` e ignora le chiavi sconosciute del manifest.
+- `.venv/bin/ruff check .` → pulito; `.venv/bin/ruff format --check .` → pulito.
+- `.venv/bin/pytest` → **152 passed** (`test_json_files_are_valid` copre anche il manifest).
+
+### Decisioni prese
+- **Categoria unica** `climate.thermostats_heating`: è lo scopo dell'integrazione. `energy.solar_batteries` (per il boost FV) è stata scartata perché il boost è una funzione secondaria.
+- **Descrizione e topic**: l'utente vuole un repository difficile da trovare, quindi niente descrizione né topic su GitHub. In `validate.yml` i controlli HACS `description` e `topics` sono aggiunti a `ignore` (`ignore: brands description topics`, lista separata da spazi). L'installazione resta come *Custom repository* di HACS.
+- **File locali esclusi da git**: `.gitignore` ignora `PROMPT_*.md`, `.clinerules`, `.clineignore`, `*.code-workspace` e `.claude/`. Questi file erano già tracciati (`git ls-files`), quindi l'utente deve toglierli dall'indice con `git rm --cached` (i file locali restano). Restano comunque nella cronologia già pubblicata.
+- **Versione 0.1.1**: `manifest.json` e `pyproject.toml`.
+
+### Cosa resta
+- Utente: `git rm --cached PROMPT_CLINE_Multizone_Heating.md .clinerules .clineignore multizone_heating_dev.code-workspace` (fatto) e `git rm -r --cached .claude`, commit, push, poi release/tag `v0.1.1` su GitHub e rilancio del workflow "Validate".
 
 ### Problemi aperti
 - Invariati rispetto alla Fase 8.

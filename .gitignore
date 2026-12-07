@@ -4,3 +4,10 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 *.log
+
+# Local development files, not part of the repository
+PROMPT_*.md
+.clinerules
+.clineignore
+*.code-workspace
+.claude/

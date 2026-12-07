@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Run hassfest
         uses: home-assistant/actions/hassfest@master
 
@@ -29,4 +29,6 @@ jobs:
         with:
           category: integration
           # Brand assets are not published yet (REQUIREMENTS 10.6).
-          ignore: brands
+          # No repository description or topics, to keep the repository
+          # hard to find: it is installed as a HACS custom repository.
+          ignore: brands description topics
