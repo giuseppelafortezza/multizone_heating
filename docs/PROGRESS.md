@@ -7,8 +7,8 @@
 | 2 | `engine.py` + test | ✅ Completata (commit `23befc8`) |
 | 3 | `controller.py` | ✅ Completata (commit `67c6385`) |
 | 4 | Entità | ✅ Completata (commit `ef01f71`) |
-| 5 | Boost | ✅ Completata — in attesa di approvazione |
-| 6 | `estimator.py` + storage + diagnostica + test | ⏳ Da fare |
+| 5 | Boost | ✅ Completata (commit `d0e5ee7`) |
+| 6 | `estimator.py` + storage + diagnostica + test | ✅ Completata — in attesa di approvazione |
 | 7 | Notifiche e log | ⏳ Da fare |
 | 8 | Revisione, README, checklist | ⏳ Da fare |
 
@@ -287,3 +287,65 @@
 4. Attuatore valvole non disponibile all'avvio (Fase 3, punto 4): da valutare in Fase 8.
 5. hassfest (Fase 4, punto 5): da controllare al primo push, ora anche per il filtro `supported_features` del selettore meteo.
 6. **Sensore di rete con aggiornamenti rari**: il filtro usa l'ultimo valore letto a ogni ciclo. Se il sensore si aggiorna di rado (es. ogni 5 minuti), lo stesso valore viene contato più volte. Con τ = 10 min l'effetto è piccolo; da verificare con il sensore reale in messa in servizio (Fase 8).
+
+---
+
+## Fase 6 — `estimator.py`, storage, diagnostica
+
+### Fatto
+- `estimator.py` (nuovo, logica pura: importa solo la libreria standard, `const.py` ed `engine.py`):
+  - `Estimator.update(samples)`: un `Sample` per ciclo e per soggetto (zone = `subentry_id`, AirLeaf = `entity_id` del climate). Restituisce `EstimatorResult` con eventi (per il log) e anomalie.
+  - Filtro: mediana mobile su 5 letture; un ciclo senza temperatura non entra nella mediana.
+  - Misura: t0 al primo ciclo con valvola aperta e PdC accesa, solo dopo un "non in riscaldamento" noto (riavvio con accensione in corso → `run_skipped`). Salita confermata con il filtrato ≥ T0 + 0,1 °C per 3 cicli di fila; tempo morto = primo dei 3 cicli − t0, registrato subito. Pendenza con regressione lineare del filtrato dalla salita alla chiusura della valvola o allo spegnimento della PdC, scartata sotto i 15 minuti. Temperatura, valvola o PdC non disponibili durante la misura → misura scartata.
+  - Isteresi (solo zone): sui fronti di `R` registra `T − SP` grezzo come soglia di accensione o spegnimento; ignorati i fronti da/verso non disponibile e quelli con cambio di setpoint.
+  - Aggregati `{giorno: [somma, conteggio]}` per 7 giorni, giorni vecchi eliminati a ogni ciclo; valore esposto = media delle medie giornaliere (`Estimate`: valore, giorni, misure).
+  - Anomalia `zone_not_heating`: zona forzata, misura in corso, salita non confermata oltre `2 × tempo morto stimato` da t0 (senza stima 60 min).
+  - `as_dict()` / `from_dict()` tolleranti verso dati non validi; `retain()` dimentica i soggetti non più configurati.
+- `engine.py`: solo il nuovo valore `AnomalyType.ZONE_NOT_HEATING` (logica invariata).
+- `controller.py`:
+  - `AtticConfig.attic_id` (id del subentry).
+  - A ogni ciclo, dopo `decide()`, costruisce i campioni (zone: `T`, `SP`, `R`, valvola, PdC, forzata; AirLeaf: `current_temperature`, finecorsa della mansarda, PdC) e chiama lo stimatore.
+  - `CycleData.estimates` (stime per soggetto), `CycleData.estimator_anomalies` e la proprietà `CycleData.anomalies` (motore + stimatore, pronta per le notifiche della Fase 7).
+  - Log: INFO per ogni valore registrato ("Zone 1: dead_time 12.0 min recorded"), DEBUG per gli altri eventi della misura e per `target_temp_step` di ogni climate (solo quando cambia); l'anomalia "non si scalda" segue la regola delle altre (WARNING quando compare, INFO quando si risolve).
+  - Aggregati caricati e salvati nello `Store`; i soggetti rimossi vengono dimenticati al caricamento.
+- `storage.py`: chiave `"estimator"` (facoltativa, versione invariata 1).
+- `entity.py`: `MultizoneHeatingAtticEntity` e `attic_unique_id()`; device della mansarda legato al subentry.
+- `sensor.py`:
+  - Per zona (`EntityCategory.DIAGNOSTIC`): `dead_time` (min, `DURATION`), `heating_rate` (°C/h, senza device class), `on_threshold` e `off_threshold` (°C, `TEMPERATURE_DELTA`). Attributi `days` e `samples`.
+  - Mansarda: per ogni AirLeaf `dead_time` e `heating_rate`, nome con segnaposto `{thermostat}` (nome amichevole del climate, oppure nome nel registro, oppure object id), unique_id `{subentry_id}_{climate}_{key}`.
+  - Le entità degli AirLeaf tolti dalla mansarda vengono eliminate dal registro (INFO nel log).
+- `icons.json`, `strings.json`, `translations/en.json`, `translations/it.json`: nomi, attributi e icone delle 6 nuove chiavi.
+- `docs/REQUIREMENTS.md`: chiarimenti 10.14–10.19 (sezioni 1–8 invariate).
+- Test:
+  - `tests/test_estimator.py` (nuovo, 17 test senza HA): assenza di import di HA; regressione; tempo morto e pendenza esatti su una serie sintetica; oscillazioni di ±0,1 che non confermano la salita; pendenza scartata sotto i 15 minuti; misura scartata per temperatura o ingressi non disponibili e misura successiva valida; accensione in corso al primo campione; soglie sui fronti e fronti ignorati; AirLeaf senza soglie; media delle medie giornaliere e pulizia dopo 7 giorni; dati salvati non validi; `retain`; anomalia con e senza stima, solo con zona forzata, risolta dalla salita.
+  - `tests/test_entities.py`: chiavi diagnostiche di zona e della mansarda (device legato al subentry, categoria diagnostica); misura completa con l'orologio (tempo morto 12 min, pendenza 0,6 °C/h, soglia di spegnimento 0,5 °C, log INFO, aggregati nello `Store`, valori riletti dopo il ricaricamento); anomalia "non si scalda" nel log e risolta; AirLeaf con nome del termostato, misura dal finecorsa della mansarda, AirLeaf rimossi eliminati dal registro.
+
+### Verifiche
+- `.venv/bin/ruff check .` → pulito; `.venv/bin/ruff format --check .` → pulito.
+- `.venv/bin/pytest` → **139 passed**. Nei log dei test nessun warning di HA su traduzioni, segnaposto del nome, unità o classi.
+- API verificate nel codice di HA 2026.10.4 installato: `translation_placeholders` nel nome tradotto (`Entity._substitute_name_placeholders`), `ATTR_TARGET_TEMP_STEP` di `climate`.
+
+### Decisioni prese
+- **10.14**: passo sempre 0,1 °C (risposta 1B).
+- **10.19**: anomalia rilevata e scritta nel log ora, notifica in Fase 7 (risposta 2).
+- **10.15**: misure in corso non salvate, accensione già in corso al primo ciclo non misurata (risposta 3).
+- **10.16**: fronti con cambio di setpoint ignorati (risposta 4).
+- **10.17**: media di oggi + 6 giorni precedenti (risposta 5).
+- **10.18**: entità degli AirLeaf rimossi eliminate (risposta 6).
+- **Tempo morto registrato alla conferma della salita**, non alla fine della misura: resta valido anche se poi la pendenza viene scartata.
+- **Unità `°C/h`** senza device class: HA non ha una classe per le velocità di variazione della temperatura.
+- **Nome del termostato** fissato alla creazione dell'entità (si aggiorna al ricaricamento successivo); se al primo avvio il climate non è ancora caricato si usa l'object id.
+
+### Cosa resta
+- Fase 7: notifiche (boost, anomalie incluse `zone_not_heating` via `CycleData.anomalies`, stato sistema) e completamento dei log.
+
+### Problemi aperti
+1. Segnaposto `OWNER` (Fase 0, punto 1) ancora da sostituire prima del primo push.
+2. Test su HA 2026.10.4 invece di 2026.12 (Fase 1, punto 2).
+3. Azione HACS dopo il Marketplace (Fase 0, punto 3): da controllare al primo push.
+4. Attuatore valvole non disponibile all'avvio (Fase 3, punto 4): da valutare in Fase 8.
+5. hassfest (Fase 4, punto 5): da controllare al primo push, ora anche per i nomi con segnaposto.
+6. Sensore di rete con aggiornamenti rari (Fase 5, punto 6): da verificare in Fase 8.
+7. **Anomalia "non si scalda" dopo un riavvio**: se HA riparte con una zona già in riscaldamento, quell'accensione non viene misurata (10.15) e quindi l'anomalia non può scattare fino all'accensione successiva.
+8. **Sensori che si aggiornano di rado**: se un termostato pubblica la temperatura solo ogni pochi minuti, la mediana e i 3 cicli di conferma si basano su valori ripetuti; il tempo morto può risultare più lungo di qualche minuto. Da verificare con i WT410 e gli AirLeaf reali (Fase 8).
+9. Tre test della Fase 3 in `tests/test_controller.py` aggiungono la voce di configurazione due volte e HA scrive un ERROR "An entry with the id … already exists" nel log (i test passano). Non toccati in questa fase: da sistemare in Fase 8.

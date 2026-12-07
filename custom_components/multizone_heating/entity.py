@@ -7,7 +7,10 @@ Devices:
 * one device per zone, named after the zone subentry and identified by the
   subentry id (unique ids ``{subentry_id}_{key}``). Zone entities are added
   with ``config_subentry_id``, so the device and its entities are linked to
-  the subentry and removed with it.
+  the subentry and removed with it;
+* with the attic, one device named after the attic subentry and identified by
+  its id, with the AirLeaf diagnostics (unique ids
+  ``{subentry_id}_{climate_entity_id}_{key}``, phase 6).
 """
 
 from __future__ import annotations
@@ -90,3 +93,31 @@ class MultizoneHeatingZoneEntity(MultizoneHeatingEntity):
         if (cycle := self.cycle) is None:
             return None
         return cycle.state.zones.get(self.zone_id)
+
+
+def attic_unique_id(attic_id: str, climate: str, key: str) -> str:
+    """Return the unique id of an AirLeaf diagnostic entity (phase 6)."""
+    return f"{attic_id}_{climate}_{key}"
+
+
+class MultizoneHeatingAtticEntity(MultizoneHeatingEntity):
+    """AirLeaf entity, attached to the attic device (linked to its subentry)."""
+
+    def __init__(
+        self,
+        controller: MultizoneHeatingController,
+        description: EntityDescription,
+        climate: str,
+    ) -> None:
+        """Initialize the entity for the AirLeaf thermostat ``climate``."""
+        super().__init__(controller, description)
+        attic = controller.config.attic
+        if attic is None:  # pragma: no cover - created only with an attic
+            raise ValueError("attic not configured")
+        self.climate = climate
+        self._attr_unique_id = attic_unique_id(attic.attic_id, climate, description.key)
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, attic.attic_id)},
+            name=attic.name,
+            entry_type=DeviceEntryType.SERVICE,
+        )

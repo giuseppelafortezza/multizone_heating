@@ -401,6 +401,72 @@
       },
       "setpoint_distance": {
         "name": "Distance from setpoint"
+      },
+      "dead_time": {
+        "name": "Dead time",
+        "state_attributes": {
+          "days": {
+            "name": "Days with data"
+          },
+          "samples": {
+            "name": "Measurements"
+          }
+        }
+      },
+      "heating_rate": {
+        "name": "Heating rate",
+        "state_attributes": {
+          "days": {
+            "name": "Days with data"
+          },
+          "samples": {
+            "name": "Measurements"
+          }
+        }
+      },
+      "on_threshold": {
+        "name": "Measured on threshold",
+        "state_attributes": {
+          "days": {
+            "name": "Days with data"
+          },
+          "samples": {
+            "name": "Measurements"
+          }
+        }
+      },
+      "off_threshold": {
+        "name": "Measured off threshold",
+        "state_attributes": {
+          "days": {
+            "name": "Days with data"
+          },
+          "samples": {
+            "name": "Measurements"
+          }
+        }
+      },
+      "airleaf_dead_time": {
+        "name": "Dead time {thermostat}",
+        "state_attributes": {
+          "days": {
+            "name": "Days with data"
+          },
+          "samples": {
+            "name": "Measurements"
+          }
+        }
+      },
+      "airleaf_heating_rate": {
+        "name": "Heating rate {thermostat}",
+        "state_attributes": {
+          "days": {
+            "name": "Days with data"
+          },
+          "samples": {
+            "name": "Measurements"
+          }
+        }
       }
     },
     "switch": {

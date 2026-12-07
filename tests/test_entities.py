@@ -3,9 +3,11 @@
 from datetime import timedelta
 from itertools import combinations
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
@@ -17,15 +19,16 @@ from pytest_homeassistant_custom_component.common import (
 )
 
 from custom_components.multizone_heating.const import (
+    CONF_ATTIC_CLIMATES,
     CONF_GRID_SENSOR,
     DOMAIN,
     SUBENTRY_ZONE,
 )
-from custom_components.multizone_heating.engine import ForceReason
+from custom_components.multizone_heating.engine import AnomalyType, ForceReason
 from custom_components.multizone_heating.sensor import REASON_STATES, reason_state
 from custom_components.multizone_heating.storage import storage_key
 
-from .conftest import BASE_OPTIONS, VALVE_ACTUATOR, zone_input
+from .conftest import BASE_OPTIONS, VALVE_ACTUATOR, attic_input, zone_input
 from .test_controller import set_zone, store, stored, zone_id
 
 COMPONENT_DIR = Path(__file__).parent.parent / "custom_components" / DOMAIN
@@ -51,6 +54,13 @@ ZONE_KEYS = {
     ("binary_sensor", "natural_demand"),
     ("binary_sensor", "forced"),
 }
+ZONE_DIAGNOSTIC_KEYS = {
+    ("sensor", "dead_time"),
+    ("sensor", "heating_rate"),
+    ("sensor", "on_threshold"),
+    ("sensor", "off_threshold"),
+}
+ATTIC_CLIMATES = ("climate.airleaf_1", "climate.airleaf_2", "climate.airleaf_3")
 NOTIFY_SWITCHES = ("notifications", "notify_boost", "notify_anomalies")
 
 
@@ -148,12 +158,16 @@ def test_reason_state_combines_base_reasons_in_fixed_order() -> None:
 async def test_entities_created_with_and_without_attic(
     hass: HomeAssistant, request: pytest.FixtureRequest, fixture: str
 ) -> None:
-    """Global and zone entities; the attic adds none; no grid sensor, no boost."""
+    """Global and zone entities; the attic adds the AirLeaf diagnostics."""
     entry: MockConfigEntry = request.getfixturevalue(fixture)
     await setup(hass, entry)
 
     zone = next(
         sid for sid, sub in entry.subentries.items() if sub.subentry_type == "zone"
+    )
+    attic = next(
+        (sid for sid, sub in entry.subentries.items() if sub.subentry_type == "attic"),
+        None,
     )
     entries = registered(hass, entry)
     keys = {
@@ -166,9 +180,45 @@ async def test_entities_created_with_and_without_attic(
         for e in entries
         if e.config_subentry_id == zone
     }
+    attic_ids = {
+        e.unique_id
+        for e in entries
+        if attic is not None and e.config_subentry_id == attic
+    }
     assert keys == GLOBAL_KEYS
-    assert zone_keys == ZONE_KEYS
-    assert len(entries) == len(GLOBAL_KEYS) + len(ZONE_KEYS)
+    assert zone_keys == ZONE_KEYS | ZONE_DIAGNOSTIC_KEYS
+    expected_attic = (
+        {
+            f"{attic}_{c}_{k}"
+            for c in ATTIC_CLIMATES
+            for k in ("dead_time", "heating_rate")
+        }
+        if attic is not None
+        else set()
+    )
+    assert attic_ids == expected_attic
+    assert len(entries) == (
+        len(GLOBAL_KEYS)
+        + len(ZONE_KEYS)
+        + len(ZONE_DIAGNOSTIC_KEYS)
+        + len(expected_attic)
+    )
+
+    # Estimates are diagnostics
+    for e in entries:
+        if (e.domain, e.unique_id.removeprefix(f"{zone}_")) in ZONE_DIAGNOSTIC_KEYS or (
+            e.unique_id in expected_attic
+        ):
+            assert e.entity_category is er.EntityCategory.DIAGNOSTIC
+
+    # Attic device linked to its subentry
+    if attic is not None:
+        attic_device = dr.async_get(hass).async_get_device_by_identifier(
+            (DOMAIN, attic), entry.entry_id
+        )
+        assert attic_device is not None
+        assert attic_device.name == "Mansarda"
+        assert attic_device.config_subentry_id == attic
 
     # Zone device linked to the subentry, global service device to the entry
     devices = dr.async_get(hass)
@@ -419,3 +469,162 @@ async def test_invalid_stored_switches_fall_back_to_defaults(
     assert controller.switch_on("notify_boost") is True
     assert controller.switch_on("notify_anomalies") is True
     assert controller.switch_on("notify_system_state") is True
+
+
+# ---------------------------------------------------------------------------
+# Estimator diagnostics (Phase 6)
+# ---------------------------------------------------------------------------
+
+MINUTE = timedelta(minutes=1)
+
+
+def set_temperature(hass: HomeAssistant, climate: str, t: float, **attrs: Any) -> None:
+    hass.states.async_set(
+        climate, "heat", {"current_temperature": t, "temperature": 21.0, **attrs}
+    )
+
+
+async def tick(
+    hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    """Advance one minute and run one cycle."""
+    freezer.tick(MINUTE)
+    await entry.runtime_data.controller.async_refresh()
+    await hass.async_block_till_done()
+
+
+def rise(i: int) -> float:
+    """Flat 20.0 until cycle 10, then +0.01 °C/min (dead time 12 min)."""
+    return 20.0 if i < 11 else round(20.1 + 0.01 * (i - 11), 3)
+
+
+async def test_estimates_measured_stored_and_restored(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+    entry: MockConfigEntry,
+) -> None:
+    """A full run gives dead time and heating rate; values survive a reload."""
+    caplog.set_level(logging.INFO, logger="custom_components.multizone_heating")
+    hass.states.async_set(VALVE_ACTUATOR, STATE_OFF)
+    set_zone(hass, 1, t=20.0, sp=21.0, request=True)
+    set_zone(hass, 2, t=25.0, sp=21.0)
+    await setup(hass, entry)
+    dead_time = zone_entity(hass, entry, 1, "sensor", "dead_time")
+    rate = zone_entity(hass, entry, 1, "sensor", "heating_rate")
+    off_threshold = zone_entity(hass, entry, 1, "sensor", "off_threshold")
+    assert state(hass, dead_time).state == STATE_UNKNOWN
+    assert state(hass, dead_time).attributes["samples"] == 0
+    assert state(hass, dead_time).attributes["unit_of_measurement"] == "min"
+    assert state(hass, rate).attributes["unit_of_measurement"] == "°C/h"
+
+    # Valve opens with the heat pump on: t0 at cycle 1
+    hass.states.async_set(VALVE_ACTUATOR, STATE_ON)
+    hass.states.async_set("binary_sensor.zone_1_valve", STATE_ON)
+    for i in range(1, 34):
+        set_temperature(hass, "climate.zone_1", rise(i))
+        await tick(hass, entry, freezer)
+    assert float(state(hass, dead_time).state) == 12.0
+    assert state(hass, dead_time).attributes["days"] == 1
+    assert state(hass, dead_time).attributes["samples"] == 1
+    assert "Zone 1: dead_time 12.0 min recorded" in caplog.text
+
+    # Valve closes after 20 min of rise: heating rate 0.6 °C/h
+    hass.states.async_set("binary_sensor.zone_1_valve", STATE_OFF)
+    await tick(hass, entry, freezer)
+    assert float(state(hass, rate).state) == pytest.approx(0.6, abs=1e-3)
+
+    # The thermostat stops calling at SP + 0.5: off threshold
+    set_temperature(hass, "climate.zone_1", 21.5)
+    hass.states.async_set("binary_sensor.zone_1_input", STATE_OFF)
+    await tick(hass, entry, freezer)
+    assert float(state(hass, off_threshold).state) == pytest.approx(0.5)
+
+    saved = stored(hass_storage, entry)["estimator"][zone_id(entry, 1)]
+    assert set(saved) == {"dead_time", "heating_rate", "off_threshold"}
+    assert list(saved["dead_time"].values()) == [[12.0, 1]]
+
+    # Reload: the aggregates are read back
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert float(state(hass, dead_time).state) == 12.0
+    assert float(state(hass, rate).state) == pytest.approx(0.6, abs=1e-3)
+
+
+async def test_not_heating_anomaly_logged_and_resolved(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+    entry: MockConfigEntry,
+) -> None:
+    """Forced zone with valve open and pump on, no rise in 60 min (REQ. 7)."""
+    hass.states.async_set(VALVE_ACTUATOR, STATE_OFF)
+    set_zone(hass, 1, t=20.9, sp=21.0, request=True)  # engages aggregation
+    set_zone(hass, 2, t=19.0, sp=21.0)  # forced by aggregation
+    await setup(hass, entry)
+
+    hass.states.async_set(VALVE_ACTUATOR, STATE_ON)
+    hass.states.async_set("binary_sensor.zone_2_valve", STATE_ON)
+    await tick(hass, entry, freezer)  # t0
+    freezer.tick(timedelta(minutes=60))
+    await tick(hass, entry, freezer)  # 61 min after t0, no rise
+    cycle = entry.runtime_data.controller.data
+    assert cycle is not None
+    assert [(a.type, a.zone_id) for a in cycle.anomalies] == [
+        (AnomalyType.ZONE_NOT_HEATING, zone_id(entry, 2))
+    ]
+    assert "Anomaly: zone_not_heating [Zone 2]: no rise after 61 min" in caplog.text
+
+    for _ in range(5):
+        set_temperature(hass, "climate.zone_2", 19.5)
+        await tick(hass, entry, freezer)
+    assert "Anomaly resolved: zone_not_heating [Zone 2]" in caplog.text
+    assert entry.runtime_data.controller.data.anomalies == ()
+
+
+async def test_airleaf_estimates_and_removed_thermostats(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock_entry_with_attic: MockConfigEntry,
+) -> None:
+    """AirLeaf diagnostics are named after the thermostat; removed ones go."""
+    entry = mock_entry_with_attic
+    hass.states.async_set(VALVE_ACTUATOR, STATE_OFF)
+    set_zone(hass, 1)
+    hass.states.async_set("binary_sensor.attic_demand", STATE_OFF)
+    set_temperature(hass, "climate.airleaf_1", 20.0, friendly_name="AirLeaf Sala")
+    await setup(hass, entry)
+    attic = next(
+        sid for sid, sub in entry.subentries.items() if sub.subentry_type == "attic"
+    )
+    dead_time = entity_id(hass, "sensor", f"{attic}_climate.airleaf_1_dead_time")
+    assert state(hass, dead_time).name == "Mansarda Dead time AirLeaf Sala"
+    registry_entry = er.async_get(hass).async_get(dead_time)
+    assert registry_entry is not None
+    assert registry_entry.entity_category is er.EntityCategory.DIAGNOSTIC
+
+    # The attic limit switch is the valve of the AirLeaf runs
+    hass.states.async_set(VALVE_ACTUATOR, STATE_ON)
+    hass.states.async_set("binary_sensor.attic_demand", STATE_ON)
+    for i in range(1, 16):
+        set_temperature(hass, "climate.airleaf_1", rise(i))
+        await tick(hass, entry, freezer)
+    assert float(state(hass, dead_time).state) == 12.0
+
+    # Reconfigure the attic with one thermostat: the others are removed
+    assert hass.config_entries.async_update_subentry(
+        entry,
+        entry.subentries[attic],
+        data=attic_input(**{CONF_ATTIC_CLIMATES: ["climate.airleaf_1"]}),
+    )
+    await hass.async_block_till_done()
+    attic_entities = {
+        e.unique_id for e in registered(hass, entry) if e.config_subentry_id == attic
+    }
+    assert attic_entities == {
+        f"{attic}_climate.airleaf_1_dead_time",
+        f"{attic}_climate.airleaf_1_heating_rate",
+    }
+    # The kept thermostat keeps its data
+    assert float(state(hass, dead_time).state) == 12.0

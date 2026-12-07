@@ -401,6 +401,72 @@
       },
       "setpoint_distance": {
         "name": "Distanza dal setpoint"
+      },
+      "dead_time": {
+        "name": "Tempo morto",
+        "state_attributes": {
+          "days": {
+            "name": "Giorni con dati"
+          },
+          "samples": {
+            "name": "Misure"
+          }
+        }
+      },
+      "heating_rate": {
+        "name": "Velocità di riscaldamento",
+        "state_attributes": {
+          "days": {
+            "name": "Giorni con dati"
+          },
+          "samples": {
+            "name": "Misure"
+          }
+        }
+      },
+      "on_threshold": {
+        "name": "Soglia di accensione misurata",
+        "state_attributes": {
+          "days": {
+            "name": "Giorni con dati"
+          },
+          "samples": {
+            "name": "Misure"
+          }
+        }
+      },
+      "off_threshold": {
+        "name": "Soglia di spegnimento misurata",
+        "state_attributes": {
+          "days": {
+            "name": "Giorni con dati"
+          },
+          "samples": {
+            "name": "Misure"
+          }
+        }
+      },
+      "airleaf_dead_time": {
+        "name": "Tempo morto {thermostat}",
+        "state_attributes": {
+          "days": {
+            "name": "Giorni con dati"
+          },
+          "samples": {
+            "name": "Misure"
+          }
+        }
+      },
+      "airleaf_heating_rate": {
+        "name": "Velocità di riscaldamento {thermostat}",
+        "state_attributes": {
+          "days": {
+            "name": "Giorni con dati"
+          },
+          "samples": {
+            "name": "Misure"
+          }
+        }
       }
     },
     "switch": {

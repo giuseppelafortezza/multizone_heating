@@ -13,8 +13,11 @@ Every cycle:
 3. if "Control active" is on, executes the commands (``switch.turn_on`` /
    ``switch.turn_off`` on the 1 Mini outputs, REQUIREMENTS 4.6); otherwise it
    only logs them ("would have done");
-4. logs events, anomalies and changes;
-5. persists the run state when it changes (REQUIREMENTS 4.2, 10.10).
+4. feeds the :class:`~.estimator.Estimator` with one sample per zone and per
+   AirLeaf thermostat (REQUIREMENTS 5, phase 6);
+5. logs events, anomalies (also "forced zone not heating") and changes;
+6. persists the run state and the estimator daily aggregates when they
+   change (REQUIREMENTS 4.2, 5, 10.10).
 
 The loop starts once Home Assistant has started, so that the Shelly and Tuya
 entities are already loaded. The run state is restored on the first cycle in
@@ -25,11 +28,14 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, override
 
-from homeassistant.components.climate import ATTR_CURRENT_TEMPERATURE
+from homeassistant.components.climate import (
+    ATTR_CURRENT_TEMPERATURE,
+    ATTR_TARGET_TEMP_STEP,
+)
 from homeassistant.const import (
     ATTR_ENTITY_ID,
     ATTR_TEMPERATURE,
@@ -126,10 +132,20 @@ from .engine import (
     decide,
     restore_memory,
 )
+from .estimator import (
+    Estimate,
+    Estimator,
+    EstimatorEvent,
+    EstimatorEventType,
+    EstimatorResult,
+    Quantity,
+    Sample,
+)
 from .storage import (
     DEFAULT_SWITCHES,
     KEY_CONTROL_ACTIVE,
     KEY_ENGINE,
+    KEY_ESTIMATOR,
     KEY_SWITCHES,
     MultizoneHeatingStore,
     parse_switches,
@@ -175,6 +191,7 @@ class ZoneConfig:
 class AtticConfig:
     """Entities of the attic (the optional ``attic`` subentry)."""
 
+    attic_id: str  # subentry_id
     name: str
     climates: tuple[str, ...]
     limit_switch: str
@@ -220,6 +237,7 @@ def build_config(entry: MultizoneHeatingConfigEntry) -> ControllerConfig:
             )
         elif subentry.subentry_type == SUBENTRY_ATTIC:
             attic = AtticConfig(
+                attic_id=subentry_id,
                 name=subentry.title,
                 climates=tuple(data[CONF_ATTIC_CLIMATES]),
                 limit_switch=data[CONF_LIMIT_SWITCH],
@@ -342,10 +360,22 @@ class _SunReading:
 
 @dataclass(frozen=True, slots=True)
 class CycleData:
-    """Result of a cycle: the engine input snapshot and its decisions."""
+    """Result of a cycle: the engine input snapshot and its decisions.
+
+    ``estimates`` holds the exposed estimator values by subject (zone id or
+    AirLeaf climate entity id); ``estimator_anomalies`` the "forced zone not
+    heating" anomalies of the cycle (REQUIREMENTS 5, 7).
+    """
 
     state: EngineState
     decisions: Decisions
+    estimates: Mapping[str, Mapping[Quantity, Estimate]] = field(default_factory=dict)
+    estimator_anomalies: tuple[Anomaly, ...] = ()
+
+    @property
+    def anomalies(self) -> tuple[Anomaly, ...]:
+        """Return all the anomalies of the cycle (engine and estimator)."""
+        return self.decisions.anomalies + self.estimator_anomalies
 
 
 class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
@@ -378,6 +408,9 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
         # Weather forecast cache (REQUIREMENTS 4.5): (fetch time, forecast)
         self._forecast: list[Any] | None = None
         self._forecast_time: datetime | None = None
+        # Estimator (REQUIREMENTS 5): only the daily aggregates are persisted
+        self._estimator = Estimator()
+        self._temp_steps: dict[str, float | None] = {}  # climate -> step (log)
         # Log de-duplication
         self._active_anomalies: dict[str, Anomaly] = {}
         self._last_forced: dict[str, tuple[ForceReason, ...]] = {}
@@ -394,6 +427,9 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
         self._saved_engine = dict(engine) if isinstance(engine, Mapping) else {}
         self._control_active = stored.get(KEY_CONTROL_ACTIVE) is True
         self._switches = parse_switches(stored.get(KEY_SWITCHES))
+        self._estimator = Estimator.from_dict(stored.get(KEY_ESTIMATOR))
+        # Zones or AirLeaf removed from the configuration: forget their data
+        self._estimator.retain(self.estimator_subjects)
         self._last_saved = stored or None
         LOGGER.debug(
             "Loaded stored data: control active=%s, switches=%s, run state=%s",
@@ -517,9 +553,111 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
         decisions = decide(state, self.config.params, memory)
         self._memory = decisions.memory
         await self._async_apply(decisions.commands)
-        self._log_cycle(state, decisions)
+        estimation = self._estimator.update(self._estimator_samples(state, decisions))
+        self._log_cycle(state, decisions, estimation.anomalies)
+        self._log_estimation(estimation)
         await self._async_save_if_changed()
-        return CycleData(state=state, decisions=decisions)
+        return CycleData(
+            state=state,
+            decisions=decisions,
+            estimates={
+                subject: self._estimator.estimates(subject, state.today)
+                for subject in self.estimator_subjects
+            },
+            estimator_anomalies=estimation.anomalies,
+        )
+
+    # -- Estimator (REQUIREMENTS 5) -----------------------------------------
+
+    @property
+    def estimator_subjects(self) -> list[str]:
+        """Return the estimator subjects: zone ids and AirLeaf climate ids."""
+        subjects = list(self.config.zones)
+        if self.config.attic is not None:
+            subjects.extend(self.config.attic.climates)
+        return subjects
+
+    def _estimator_samples(
+        self, state: EngineState, decisions: Decisions
+    ) -> dict[str, Sample]:
+        """Build one estimator sample per zone and per AirLeaf thermostat."""
+        samples: dict[str, Sample] = {}
+        for zone_id, zone in self.config.zones.items():
+            reading = state.zones[zone_id]
+            decision = decisions.zones.get(zone_id)
+            self._log_temp_step(zone.climate)
+            samples[zone_id] = Sample(
+                now=state.now,
+                today=state.today,
+                temperature=reading.temperature,
+                valve_open=reading.valve_open,
+                pdc_on=state.pdc_on,
+                setpoint=reading.setpoint,
+                request=reading.request,
+                forced=decision is not None and decision.forced,
+            )
+        attic = self.config.attic
+        if attic is not None and state.attic is not None:
+            for climate in attic.climates:
+                self._log_temp_step(climate)
+                samples[climate] = Sample(
+                    now=state.now,
+                    today=state.today,
+                    temperature=self._float_attr(
+                        self._available(climate), ATTR_CURRENT_TEMPERATURE
+                    ),
+                    valve_open=state.attic.request,
+                    pdc_on=state.pdc_on,
+                )
+        return samples
+
+    def _log_temp_step(self, climate: str) -> None:
+        """DEBUG the ``target_temp_step`` of a thermostat when it changes.
+
+        Only informative: the rise is always confirmed with a 0.1 °C step,
+        the real sensor resolution (REQUIREMENTS 10.14).
+        """
+        step = self._float_attr(self._available(climate), ATTR_TARGET_TEMP_STEP)
+        if climate in self._temp_steps and self._temp_steps[climate] == step:
+            return
+        self._temp_steps[climate] = step
+        LOGGER.debug(
+            "%s: target_temp_step %s; the estimator uses a %.1f °C step",
+            climate,
+            step,
+            self._estimator.step,
+        )
+
+    def _subject_name(self, subject: str) -> str:
+        """Return the zone name, or the AirLeaf climate entity id."""
+        zone = self.config.zones.get(subject)
+        return zone.name if zone is not None else subject
+
+    def _log_estimation(self, estimation: EstimatorResult) -> None:
+        """INFO for each recorded value, DEBUG for the other events."""
+        for event in estimation.events:
+            text = self._describe_estimator_event(event)
+            if event.type is EstimatorEventType.RECORDED:
+                LOGGER.info("Estimator: %s", text)
+            else:
+                LOGGER.debug("Estimator: %s", text)
+
+    def _describe_estimator_event(self, event: EstimatorEvent) -> str:
+        name = self._subject_name(event.subject)
+        if event.type is EstimatorEventType.RECORDED and event.quantity is not None:
+            unit = {
+                Quantity.DEAD_TIME: "min",
+                Quantity.HEATING_RATE: "°C/h",
+                Quantity.ON_THRESHOLD: "°C",
+                Quantity.OFF_THRESHOLD: "°C",
+            }[event.quantity]
+            return f"{name}: {event.quantity.value} {event.value} {unit} recorded"
+        text = f"{name}: {event.type.value}"
+        if event.value is not None:
+            text += f" (T0 {event.value} °C)"
+        if event.detail:
+            text += f" ({event.detail})"
+        return text
 
     def _restore_if_needed(self, state: EngineState, now: datetime) -> EngineMemory:
         """Return the memory for this cycle, restoring it after a restart.
@@ -811,6 +949,7 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
             KEY_ENGINE: engine,
             KEY_CONTROL_ACTIVE: self._control_active,
             KEY_SWITCHES: dict(self._switches),
+            KEY_ESTIMATOR: self._estimator.as_dict(),
         }
 
     async def _async_save_if_changed(self) -> None:
@@ -851,7 +990,12 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
             for zone_id, reasons in forced.items()
         )
 
-    def _log_cycle(self, state: EngineState, decisions: Decisions) -> None:
+    def _log_cycle(
+        self,
+        state: EngineState,
+        decisions: Decisions,
+        estimator_anomalies: tuple[Anomaly, ...] = (),
+    ) -> None:
         """Log the cycle: DEBUG summary, INFO changes, WARNING anomalies."""
         forced = decisions.forced_zones
         LOGGER.debug(
@@ -900,7 +1044,7 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
             self._last_state = decisions.system_state
 
         current: dict[str, Anomaly] = {}
-        for anomaly in decisions.anomalies:
+        for anomaly in decisions.anomalies + estimator_anomalies:
             if anomaly.type in ONE_SHOT_ANOMALIES:
                 LOGGER.warning("Anomaly: %s", self._describe_anomaly(anomaly))
                 continue

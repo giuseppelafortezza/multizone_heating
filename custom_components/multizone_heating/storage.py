@@ -11,9 +11,13 @@ Layout of the stored data (version 1)::
             "notify_anomalies": bool,
             "notify_system_state": bool,
         },
+        "estimator": {            # daily aggregates, last 7 days (REQUIREMENTS 5)
+            "<subject>": {"<quantity>": {"YYYY-MM-DD": [sum, count]}},
+        },
     }
 
-Phase 6 will add the estimator daily aggregates as a further section.
+Subjects are the zone subentry ids and the AirLeaf climate entity ids. The
+"estimator" key is optional (added in phase 6), so the version stays 1.
 """
 
 from __future__ import annotations
@@ -31,6 +35,7 @@ STORAGE_VERSION = 1
 KEY_ENGINE = "engine"
 KEY_CONTROL_ACTIVE = "control_active"
 KEY_SWITCHES = "switches"
+KEY_ESTIMATOR = "estimator"
 
 # Notification switches (REQUIREMENTS 7): general switch and one per category
 SWITCH_NOTIFICATIONS = "notifications"

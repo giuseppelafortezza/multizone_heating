@@ -72,7 +72,7 @@ class SystemState(StrEnum):
 
 
 class AnomalyType(StrEnum):
-    """Anomalies detected by the engine (REQUIREMENTS 4.1, 4.4, 4.6, 7)."""
+    """Anomalies (REQUIREMENTS 4.1, 4.4, 4.6, 7), engine and estimator."""
 
     VALVE_ACTUATOR_UNAVAILABLE = "valve_actuator_unavailable"
     ZONE_UNAVAILABLE = "zone_unavailable"
@@ -83,6 +83,9 @@ class AnomalyType(StrEnum):
     LOW_TEMPERATURE = "low_temperature"
     TMAX_REACHED = "tmax_reached"
     MIN_RUN_NOT_RESPECTED = "min_run_not_respected"
+    # Detected by the estimator (REQUIREMENTS 7): forced zone with the valve
+    # open and the heat pump on whose temperature does not rise in time
+    ZONE_NOT_HEATING = "zone_not_heating"
 
 
 # Anomalies that put the system state in ERROR (REQUIREMENTS 10.9)
