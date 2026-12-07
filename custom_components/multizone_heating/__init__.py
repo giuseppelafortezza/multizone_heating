@@ -7,12 +7,18 @@ from dataclasses import dataclass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.typing import ConfigType
 
-from .const import LOGGER
+from .const import CONFIG_MINOR_VERSION, DOMAIN, LOGGER
 from .controller import MultizoneHeatingController
+from .dashboard import async_setup_services
+from .entity import async_migrate_entity_ids
 from .storage import MultizoneHeatingStore
 
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 @dataclass
@@ -23,6 +29,36 @@ class MultizoneHeatingData:
 
 
 type MultizoneHeatingConfigEntry = ConfigEntry[MultizoneHeatingData]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the actions (once, not per config entry)."""
+    async_setup_services(hass)
+    return True
+
+
+async def async_migrate_entry(
+    hass: HomeAssistant, entry: MultizoneHeatingConfigEntry
+) -> bool:
+    """Migrate an old config entry.
+
+    1.1 -> 1.2 (phase 11): entity ids renamed to the scheme of 10.30.
+    """
+    if entry.version > 1:
+        return False  # downgrade from a future version
+    if entry.minor_version < CONFIG_MINOR_VERSION:
+        LOGGER.info(
+            "Migrating %s from %s.%s to 1.%s",
+            entry.title,
+            entry.version,
+            entry.minor_version,
+            CONFIG_MINOR_VERSION,
+        )
+        async_migrate_entity_ids(hass, entry)
+        hass.config_entries.async_update_entry(
+            entry, minor_version=CONFIG_MINOR_VERSION
+        )
+    return True
 
 
 async def async_setup_entry(

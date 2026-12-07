@@ -1,6 +1,12 @@
 {
   "entity": {
     "binary_sensor": {
+      "heat_pump_on": {
+        "default": "mdi:heat-pump-outline",
+        "state": {
+          "on": "mdi:heat-pump"
+        }
+      },
       "boost_active": {
         "default": "mdi:solar-power-variant-outline",
         "state": {
@@ -23,6 +29,12 @@
         "default": "mdi:radiator-off",
         "state": {
           "on": "mdi:radiator"
+        }
+      },
+      "valve_open": {
+        "default": "mdi:valve-closed",
+        "state": {
+          "on": "mdi:valve-open"
         }
       }
     },
@@ -58,6 +70,9 @@
       },
       "current_temperature": {
         "default": "mdi:thermometer"
+      },
+      "setpoint": {
+        "default": "mdi:thermometer-check"
       },
       "setpoint_distance": {
         "default": "mdi:thermometer-lines"
@@ -112,6 +127,11 @@
           "on": "mdi:bell-badge"
         }
       }
+    }
+  },
+  "services": {
+    "generate_dashboard": {
+      "service": "mdi:view-dashboard"
     }
   }
 }

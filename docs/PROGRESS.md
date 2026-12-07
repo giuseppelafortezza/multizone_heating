@@ -11,8 +11,9 @@
 | 6 | `estimator.py` + storage + diagnostica + test | ✅ Completata (commit `1d2ab9a`) |
 | 7 | Notifiche e log | ✅ Completata (commit `32fc77c`) |
 | 8 | Revisione, README, checklist | ✅ Completata |
-| 9 | Migliorie richieste dopo il primo uso: distanza con segno, temperatura attuale, stringhe generiche, Text 200 | ✅ Completata (in attesa di commit) |
-| 10 | Esiti CI dopo il primo push: categoria nel manifest, `actions/checkout` su Node 24, descrizione e topic | ✅ Completata (in attesa di commit; descrizione e topic a cura dell'utente) |
+| 9 | Migliorie richieste dopo il primo uso: distanza con segno, temperatura attuale, stringhe generiche, Text 200 | ✅ Completata (commit `17e8f0d`) |
+| 10 | Esiti CI dopo il primo push: categoria nel manifest, `actions/checkout` su Node 24, repository non indicizzato, file locali esclusi, 0.1.1 | ✅ Completata (commit `ca153cb`) |
+| 11 | Nuovi sensori (setpoint, valvola, PdC), schema degli `entity_id` con migrazione, azione che genera la dashboard, icona, 0.1.2 | ✅ Completata (in attesa di commit; icona da generare dall'utente) |
 
 ---
 
@@ -569,3 +570,64 @@ Esiti segnalati dall'utente: HACS 2/9 controlli falliti (`description`, `topics`
 
 ### Problemi aperti
 - Invariati rispetto alla Fase 8.
+
+### Nota successiva
+- HACS mostrava gli SHA dei commit al posto della versione: HACS usa le **GitHub Release**, non i tag. Spiegato all'utente come pubblicare i tag e creare le release (nessun file modificato).
+
+---
+
+## Fase 11 — Dashboard, nuovi sensori, `entity_id`, icona
+
+Richieste dell'utente (dopo la proposta in Plan mode): dashboard YAML con card standard (strada A) con controllo attivo, box fotovoltaico e stime di ogni zona; dati mancanti come **nuovi sensori** (non attributi); YAML generato dall'integrazione; gauge da −3 a +3; versione 0.1.2; icona del componente; `entity_id` nella forma `<dominio>.multizone_heating_[zone_<zona>_]<nome>`, con la mansarda come `attic_<termostato>` e le zone rinominate che mantengono gli id (come fa HA).
+
+### Fatto
+- `entity.py`:
+  - schema degli `entity_id` (10.30): `OBJECT_IDS` (chiave → nome inglese in forma di id), `global_entity_id`, `zone_entity_id`, `attic_entity_id`; ogni entità imposta `entity_id` nel costruttore, che HA usa come id suggerito (`internal_integration_suggested_object_id`, senza il nome del dispositivo davanti); `platform_domain` dichiarato da ogni classe concreta;
+  - migrazione: `expected_entity_id` e `async_migrate_entity_ids` (rinomina nel registro; id occupato → WARNING e nessuna rinomina; INFO per ogni rinomina);
+  - `thermostat_name` spostato qui da `sensor.py` (serve anche alla dashboard).
+- `__init__.py`: `CONFIG_SCHEMA` (`config_entry_only_config_schema`), `async_setup` che registra l'azione, `async_migrate_entry` 1.1 → 1.2 (rifiuta versioni maggiori di 1).
+- `config_flow.py`: `MINOR_VERSION = 2` (`CONFIG_MINOR_VERSION` in `const.py`), quindi le nuove installazioni non passano dalla migrazione.
+- `sensor.py`: sensore di zona **"Setpoint"** (°C, `temperature`, `measurement`) (10.28).
+- `binary_sensor.py`: **"Pompa di calore accesa"** globale (`running`, dall'Attuatore valvole letto nel ciclo) e **"Valvola aperta"** per zona (`opening`, dal finecorsa) (10.28); i binary sensor globali diventano non disponibili quando il valore letto è `None`.
+- `switch.py`: solo `platform_domain`.
+- `dashboard.py` (nuovo): generatore della dashboard e registrazione dell'azione `generate_dashboard` con `SupportsResponse.ONLY`; `ServiceValidationError` tradotto (`not_loaded`) se l'integrazione non è caricata (10.29).
+- `services.yaml` (nuovo), `icons.json` (icone dei 3 nuovi sensori e dell'azione), `strings.json`, `translations/en.json`, `translations/it.json` (nomi dei nuovi sensori, testi `dashboard_*` in `common`, sezioni `services` ed `exceptions`).
+- `scripts/make_brand_icon.py` (nuovo): disegna `brand/icon.png` (256 px) e `brand/icon@2x.png` (512 px) con Pillow: radiatore arancione stilizzato a tre blocchi (le zone) con onde di calore, su un quadrato arrotondato arancio chiaro. **Non eseguito**: l'esecuzione di script Python non è autorizzata in questo ambiente, quindi i file PNG li genera l'utente.
+- Versione **0.1.2** in `manifest.json` e `pyproject.toml`.
+- `README.md`, `README.it.md`: schema degli `entity_id`, tabelle delle entità con gli id, nuove entità, sezione "Aggiornamento dalla 0.1.1", sezione "Dashboard", script dell'icona in "Sviluppo".
+- `docs/REQUIREMENTS.md`: chiarimenti 10.28–10.31 (sezioni 1–8 invariate).
+- Test:
+  - `tests/test_entity_ids.py` (nuovo, 5 test): `OBJECT_IDS` uguale ai nomi inglesi di `strings.json` (anche per la mansarda); id di zona, sistema e mansarda con HA in italiano; nuovi sensori con sorgenti disponibili, non disponibili e di nuovo disponibili; migrazione 1.1 → 1.2 (id creati in inglese e in italiano, id già corretto, switch, mansarda, id occupato con WARNING, entità funzionante sotto il nuovo id); id mantenuti dopo una rinomina dell'utente e una zona riconfigurata con un altro nome.
+  - `tests/test_dashboard.py` (nuovo, 4 test): dashboard completa con sensore di rete e mansarda (sezioni, id, toggle, righe attributo, gauge con soglie configurate, nome del termostato); senza sensore di rete e mansarda; in italiano con un'entità rinominata e una disabilitata; azione senza voce caricata.
+  - `tests/test_entities.py`: chiavi globali e di zona con i nuovi sensori.
+
+### Verifiche
+- `.venv/bin/ruff check .` → pulito; `.venv/bin/ruff format --check .` → pulito (anche `scripts/`).
+- `.venv/bin/pytest` → **161 passed** (152 + 9 nuovi).
+- API verificate nel codice di HA 2026.10.4 installato:
+  - `entity_platform`: `entity_id` impostato dall'entità come id suggerito, ignorato se l'entità è già nel registro;
+  - `ConfigEntry.async_migrate` (con solo `MINOR_VERSION` aumentata chiama `async_migrate_entry` se esiste) e `async_update_entry(minor_version=)`;
+  - `EntityRegistry.async_update_entity(new_entity_id=)` (`ValueError` se l'id è registrato o presente negli stati);
+  - `SupportsResponse.ONLY`, `config_entry_only_config_schema`, `async_loaded_entries`;
+  - integrazione `brands`: per un componente custom legge `<componente>/brand/` (`icon.png`, `icon@2x.png`, `dark_icon.png`, …; `has_branding` = esiste la cartella `brand`).
+- Documentazione attuale letta: card sections, heading, tile, gauge, entities (riga `attribute`) su home-assistant.io; azioni con risposta, `services.yaml`, sezioni `services` ed `exceptions` su contributors.home-assistant.io/core/integrations/actions/.
+
+### Decisioni prese
+- **10.28**: nuovi sensori al posto degli attributi (risposta 1).
+- **10.29**: azione che genera la dashboard (risposta 2); gauge da −3 a +3 (risposta 3).
+- **10.30**: mansarda `attic_<termostato>` (risposta 1 del secondo piano); zona rinominata → id invariati come in HA (risposta 2); nome "Pompa di calore accesa" (risposta 4).
+- **10.31**: icona disegnata con Pillow (risposta 3); versione 0.1.2 (risposta 4).
+- **Migrazione di tutte le entità**, anche quelle rinominate a mano prima della 0.1.2: è una tantum; dopo, le rinomine restano.
+- **Nomi nella dashboard** presi dalle traduzioni delle entità (`entity`) e degli attributi, così non ci sono testi duplicati; solo i titoli delle sezioni sono nuovi testi `common`.
+- **Gauge**: la documentazione indica `min`, `max` e `segments.from` come interi; le soglie di aggancio e rilascio sono decimali (−0,2 e 0,3). Il frontend li accetta come numeri; da controllare visivamente.
+- **`scripts/`** nel repository: strumento di sviluppo, non installato da HACS (che copia solo `custom_components/`).
+
+### Cosa resta
+- Utente: eseguire `.venv/bin/python scripts/make_brand_icon.py`, controllare l'immagine, poi commit, push e release `v0.1.2`.
+- Dopo l'aggiornamento in HA: controllare nel log le righe "Entity id renamed", aggiornare dashboard e automazioni con i nuovi id, generare la dashboard con l'azione e controllarne l'aspetto (in particolare il gauge e l'icona nella pagina delle integrazioni).
+
+### Problemi aperti
+1. Invariati rispetto alla Fase 8.
+2. **Icona non ancora generata** (vedi sopra): finché `brand/` non esiste HA usa l'icona generica.
+3. **hassfest** con `services.yaml` senza campi e con la cartella `brand/`: da controllare al prossimo push.
+4. **Gauge con soglie decimali** (vedi Decisioni): verifica visiva sull'impianto.

@@ -1,9 +1,10 @@
-"""Sensors (REQUIREMENTS 7, phases 4 and 6).
+"""Sensors (REQUIREMENTS 7, phases 4, 6 and 11).
 
 Global: system state, filtered surplus (only with a grid sensor, 10.2), heat
 pump starts today, minimum run time remaining.
-Per zone: forcing reason, current temperature, distance from the setpoint
-(``T - SP``, negative below it: 10.25, 10.26); diagnostics (estimator,
+Per zone: forcing reason, current temperature, setpoint, distance from the
+setpoint (``T - SP``, negative below it: 10.25, 10.26, 10.28); diagnostics
+(estimator,
 REQUIREMENTS 5): dead time, heating rate, measured on and off thresholds.
 Attic (only if configured): dead time and heating rate of each thermostat.
 """
@@ -16,13 +17,13 @@ from itertools import combinations
 from typing import Any, override
 
 from homeassistant.components.sensor import (
+    DOMAIN as SENSOR_DOMAIN,
     SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
     SensorStateClass,
 )
 from homeassistant.const import (
-    ATTR_FRIENDLY_NAME,
     EntityCategory,
     UnitOfPower,
     UnitOfTemperature,
@@ -42,6 +43,7 @@ from .entity import (
     MultizoneHeatingEntity,
     MultizoneHeatingZoneEntity,
     attic_unique_id,
+    thermostat_name,
 )
 from .estimator import Estimate, Quantity
 
@@ -188,6 +190,15 @@ ZONE_SENSORS: tuple[ZoneSensorDescription, ...] = (
         value_fn=lambda _zone, reading: reading.temperature,
     ),
     ZoneSensorDescription(
+        key="setpoint",
+        translation_key="setpoint",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        suggested_display_precision=1,
+        value_fn=lambda _zone, reading: reading.setpoint,
+    ),
+    ZoneSensorDescription(
         key="setpoint_distance",
         translation_key="setpoint_distance",
         device_class=SensorDeviceClass.TEMPERATURE_DELTA,
@@ -269,23 +280,6 @@ AIRLEAF_ESTIMATE_SENSORS: tuple[EstimateSensorDescription, ...] = (
 )
 
 
-def thermostat_name(hass: HomeAssistant, climate: str) -> str:
-    """Return a readable name of a thermostat for the entity names.
-
-    Friendly name of the state if already loaded, else the name in the entity
-    registry, else the object id of the entity id.
-    """
-    if (state := hass.states.get(climate)) is not None and (
-        name := state.attributes.get(ATTR_FRIENDLY_NAME)
-    ):
-        return str(name)
-    if (entry := er.async_get(hass).async_get(climate)) is not None and (
-        name := entry.name or entry.original_name
-    ):
-        return name
-    return climate.split(".", 1)[-1]
-
-
 def _remove_stale_airleaf_entities(
     hass: HomeAssistant, entry: MultizoneHeatingConfigEntry, config: ControllerConfig
 ) -> None:
@@ -356,6 +350,7 @@ async def async_setup_entry(
 class GlobalSensor(MultizoneHeatingEntity, SensorEntity):
     """A global sensor."""
 
+    platform_domain = SENSOR_DOMAIN
     entity_description: GlobalSensorDescription
 
     @property
@@ -379,6 +374,7 @@ class GlobalSensor(MultizoneHeatingEntity, SensorEntity):
 class ZoneSensor(MultizoneHeatingZoneEntity, SensorEntity):
     """A zone sensor."""
 
+    platform_domain = SENSOR_DOMAIN
     entity_description: ZoneSensorDescription
 
     @property
@@ -402,6 +398,7 @@ class ZoneSensor(MultizoneHeatingZoneEntity, SensorEntity):
 class _EstimateMixin(MultizoneHeatingEntity, SensorEntity):
     """Value and attributes of an estimate (``unknown`` without data)."""
 
+    platform_domain = SENSOR_DOMAIN
     entity_description: EstimateSensorDescription
 
     @property

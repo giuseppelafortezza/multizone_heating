@@ -20,6 +20,7 @@ commands the **valve actuator** (the switch that turns the heat pump on).
 - [System prerequisites checklist](#system-prerequisites-checklist)
 - [Configuration](#configuration)
 - [Entities](#entities)
+- [Dashboard](#dashboard)
 - [Notifications](#notifications)
 - [Logs](#logs)
 - [Commissioning test](#commissioning-test)
@@ -181,48 +182,103 @@ Every change reloads the integration.
 
 ## Entities
 
-Entity names follow the Home Assistant language (English or Italian).
+Entity names follow the Home Assistant language (English or Italian). Entity
+ids are **always in English** and follow one scheme:
+
+- global: `<domain>.multizone_heating_<name>`;
+- zone: `<domain>.multizone_heating_zone_<zone>_<name>`, where `<zone>` is the
+  zone name in entity id form ("Camera da letto" → `camera_da_letto`);
+- attic: `<domain>.multizone_heating_attic_<thermostat>_<name>`, where
+  `<thermostat>` is the object id of the climate entity.
+
+If you rename an entity, or a zone with **Reconfigure**, the entity ids stay
+as they are, as usual in Home Assistant.
 
 ### Global (device "Multizone Heating")
 
-| Entity | Type | Notes |
+| Entity | Entity id | Notes |
 |---|---|---|
-| System state | sensor | `Error`, `Boost`, `Minimum run time`, `Aggregation`, `Demand`, `Off`, in this priority. Attributes: control active, forced zones with their reasons, minimum run time remaining. |
-| Filtered surplus | sensor (kW) | Only with a grid sensor. |
-| Heat pump starts today | sensor | |
-| Minimum run time remaining | sensor (min) | |
-| Boost active | binary sensor | Only with a grid sensor. Attributes: zones, raw surplus, sunset and cloud checks. |
-| Boost available | binary sensor, diagnostic | Only with a grid sensor. Attributes: blocked by, checks, start delay remaining. |
-| Control active | switch, config | **Off at the first installation.** |
-| Notifications | switch, config | General switch. |
-| Boost notifications | switch, config | |
-| Anomaly notifications | switch, config | |
-| System state notifications | switch, config | |
+| System state | `sensor.multizone_heating_system_state` | `Error`, `Boost`, `Minimum run time`, `Aggregation`, `Demand`, `Off`, in this priority. Attributes: control active, forced zones with their reasons, minimum run time remaining. |
+| Heat pump on | `binary_sensor.multizone_heating_heat_pump_on` | The valve actuator read in the last cycle; unavailable when the actuator is. |
+| Filtered surplus | `sensor.multizone_heating_filtered_surplus` | kW. Only with a grid sensor. |
+| Heat pump starts today | `sensor.multizone_heating_heat_pump_starts_today` | |
+| Minimum run time remaining | `sensor.multizone_heating_minimum_run_time_remaining` | min. |
+| Boost active | `binary_sensor.multizone_heating_boost_active` | Only with a grid sensor. Attributes: zones, raw surplus, sunset and cloud checks. |
+| Boost available | `binary_sensor.multizone_heating_boost_available` | Diagnostic, only with a grid sensor. Attributes: blocked by, checks, start delay remaining. |
+| Control active | `switch.multizone_heating_control_active` | Config. **Off at the first installation.** |
+| Notifications | `switch.multizone_heating_notifications` | Config. General switch. |
+| Boost notifications | `switch.multizone_heating_boost_notifications` | Config. |
+| Anomaly notifications | `switch.multizone_heating_anomaly_notifications` | Config. |
+| System state notifications | `switch.multizone_heating_system_state_notifications` | Config. |
 
 The switches keep their state across restarts. The notification switches are
 on at the first installation.
 
 ### Per zone (one device per zone)
 
-| Entity | Type | Notes |
+Entity ids start with `multizone_heating_zone_<zone>_`, for example
+`sensor.multizone_heating_zone_camera_da_letto_forcing_reason`.
+
+| Entity | Entity id (end) | Notes |
 |---|---|---|
-| Natural demand | binary sensor | The thermostat demand sensor. |
-| Forced | binary sensor | |
-| Forcing reason | sensor | `None`, `Aggregation`, `Minimum run time`, `Boost` or their combinations. |
-| Current temperature | sensor (°C) | The thermostat temperature read in the last cycle. |
-| Distance from setpoint | sensor (°C) | Temperature − setpoint: negative below the setpoint, positive above it. |
-| Dead time | sensor (min), diagnostic | 7-day mean. |
-| Heating rate | sensor (°C/h), diagnostic | 7-day mean. |
-| Measured on threshold | sensor (°C), diagnostic | Temperature − setpoint when the thermostat starts calling. |
-| Measured off threshold | sensor (°C), diagnostic | Temperature − setpoint when it stops calling. |
+| Natural demand | `binary_sensor…_natural_demand` | The thermostat demand sensor. |
+| Forced | `binary_sensor…_forced` | |
+| Valve open | `binary_sensor…_valve_open` | The valve limit switch read in the last cycle; unavailable when the limit switch is. |
+| Forcing reason | `sensor…_forcing_reason` | `None`, `Aggregation`, `Minimum run time`, `Boost` or their combinations. |
+| Current temperature | `sensor…_current_temperature` | °C. The thermostat temperature read in the last cycle. |
+| Setpoint | `sensor…_setpoint` | °C. The thermostat setpoint read in the last cycle. |
+| Distance from setpoint | `sensor…_distance_from_setpoint` | °C. Temperature − setpoint: negative below the setpoint, positive above it. |
+| Dead time | `sensor…_dead_time` | min, diagnostic. 7-day mean. |
+| Heating rate | `sensor…_heating_rate` | °C/h, diagnostic. 7-day mean. |
+| Measured on threshold | `sensor…_measured_on_threshold` | °C, diagnostic. Temperature − setpoint when the thermostat starts calling. |
+| Measured off threshold | `sensor…_measured_off_threshold` | °C, diagnostic. Temperature − setpoint when it stops calling. |
 
 ### Attic (only if configured)
 
 For every attic thermostat: **Dead time {thermostat}** and **Heating rate
-{thermostat}** (diagnostic).
+{thermostat}** (diagnostic), for example
+`sensor.multizone_heating_attic_airleaf_1_dead_time`.
 
 The estimates are `unknown` until the first valid measurement. Their
 attributes show the days with data and the number of measurements.
+
+### Update from 0.1.1 or earlier
+
+Version 0.1.2 renames the existing entities **once** to the scheme above
+(for example `sensor.camera_da_letto_forcing_reason` →
+`sensor.multizone_heating_zone_camera_da_letto_forcing_reason`). History and
+statistics follow the new ids. **Update the dashboards, automations and
+scripts that use the old ids.** If a new id is already used by another
+entity, that entity is not renamed and the log shows a WARNING.
+
+## Dashboard
+
+The action **Multizone Heating: Generate dashboard**
+(`multizone_heating.generate_dashboard`) returns a ready-made dashboard built
+from your configuration and the real entity ids:
+
+1. **Developer tools → Actions**, choose *Multizone Heating: Generate
+   dashboard*, then **Perform action**.
+2. Copy the whole response.
+3. **Settings → Dashboards → Add dashboard → New dashboard from scratch**,
+   open it, **⋮ → Edit dashboard → ⋮ → Raw configuration editor**, paste
+   and save.
+
+The dashboard uses only the standard cards (sections view, heading, tile,
+gauge, entities) and contains:
+
+- **System**: state, Control active (tap to toggle), heat pump on, minimum
+  run time remaining, starts today;
+- **Photovoltaics** (only with a grid sensor): filtered surplus, boost
+  active, boost available, blocked by, start delay remaining, zones in boost;
+- **one section per zone**: current temperature; distance from the setpoint
+  as a gauge from −3 to +3 °C (blue below, green between the engage and
+  release thresholds you configured, red above); setpoint, natural demand,
+  forced, forcing reason, valve open; the 7-day estimates;
+- **Attic** (only if configured): the estimates of its thermostats.
+
+Titles are in the Home Assistant language; disabled entities are left out.
+Run the action again after adding or removing a zone.
 
 ## Notifications
 
@@ -369,6 +425,13 @@ uv pip install -r requirements_test.txt
 `engine.py` and `estimator.py` are pure logic and do not import Home
 Assistant. The CI (`.github/workflows/validate.yml`) runs hassfest and the
 HACS action.
+
+The integration icon (`custom_components/multizone_heating/brand/icon.png`
+and `icon@2x.png`) is drawn by `scripts/make_brand_icon.py`:
+
+```bash
+.venv/bin/python scripts/make_brand_icon.py
+```
 
 ## Releases
 

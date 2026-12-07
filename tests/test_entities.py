@@ -34,6 +34,7 @@ from .test_controller import set_zone, store, stored, zone_id
 COMPONENT_DIR = Path(__file__).parent.parent / "custom_components" / DOMAIN
 
 GLOBAL_KEYS = {
+    ("binary_sensor", "heat_pump_on"),
     ("sensor", "system_state"),
     ("sensor", "heat_pump_starts_today"),
     ("sensor", "min_run_remaining"),
@@ -51,9 +52,11 @@ BOOST_KEYS = {
 ZONE_KEYS = {
     ("sensor", "force_reason"),
     ("sensor", "current_temperature"),
+    ("sensor", "setpoint"),
     ("sensor", "setpoint_distance"),
     ("binary_sensor", "natural_demand"),
     ("binary_sensor", "forced"),
+    ("binary_sensor", "valve_open"),
 }
 ZONE_DIAGNOSTIC_KEYS = {
     ("sensor", "dead_time"),

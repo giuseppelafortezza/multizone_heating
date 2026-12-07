@@ -21,6 +21,7 @@ l'**Attuatore valvole** (lo switch che accende la pompa di calore).
 - [Checklist dei prerequisiti dell'impianto](#checklist-dei-prerequisiti-dellimpianto)
 - [Configurazione](#configurazione)
 - [Entità](#entità)
+- [Dashboard](#dashboard)
 - [Notifiche](#notifiche)
 - [Log](#log)
 - [Test di messa in servizio](#test-di-messa-in-servizio)
@@ -192,47 +193,103 @@ Ogni modifica ricarica l'integrazione.
 ## Entità
 
 I nomi delle entità seguono la lingua di Home Assistant (italiano o inglese).
+Gli `entity_id` sono **sempre in inglese** e seguono un solo schema:
+
+- globali: `<dominio>.multizone_heating_<nome>`;
+- zona: `<dominio>.multizone_heating_zone_<zona>_<nome>`, dove `<zona>` è il
+  nome della zona in forma di id ("Camera da letto" → `camera_da_letto`);
+- mansarda: `<dominio>.multizone_heating_attic_<termostato>_<nome>`, dove
+  `<termostato>` è l'object id dell'entità climate.
+
+Se rinomini un'entità, o una zona con **Riconfigura**, gli `entity_id`
+restano quelli di prima, come fa di solito Home Assistant.
 
 ### Globali (dispositivo "Multizone Heating")
 
-| Entità | Tipo | Note |
+| Entità | `entity_id` | Note |
 |---|---|---|
-| Stato sistema | sensore | `Errore`, `Boost`, `Tempo minimo`, `Aggregazione`, `Richiesta`, `Spento`, in quest'ordine di priorità. Attributi: controllo attivo, zone forzate con le ragioni, tempo minimo residuo. |
-| Surplus filtrato | sensore (kW) | Solo con il sensore di rete. |
-| Accensioni PdC oggi | sensore | |
-| Tempo minimo residuo | sensore (min) | |
-| Boost attivo | binary sensor | Solo con il sensore di rete. Attributi: zone, surplus grezzo, controlli tramonto e nuvole. |
-| Boost disponibile | binary sensor, diagnostica | Solo con il sensore di rete. Attributi: bloccato da, controlli, attesa residua all'avvio. |
-| Controllo attivo | switch, configurazione | **Spento alla prima installazione.** |
-| Notifiche | switch, configurazione | Interruttore generale. |
-| Notifiche boost | switch, configurazione | |
-| Notifiche anomalie | switch, configurazione | |
-| Notifiche stato sistema | switch, configurazione | |
+| Stato sistema | `sensor.multizone_heating_system_state` | `Errore`, `Boost`, `Tempo minimo`, `Aggregazione`, `Richiesta`, `Spento`, in quest'ordine di priorità. Attributi: controllo attivo, zone forzate con le ragioni, tempo minimo residuo. |
+| Pompa di calore accesa | `binary_sensor.multizone_heating_heat_pump_on` | L'Attuatore valvole letto nell'ultimo ciclo; non disponibile quando non lo è l'Attuatore. |
+| Surplus filtrato | `sensor.multizone_heating_filtered_surplus` | kW. Solo con il sensore di rete. |
+| Accensioni PdC oggi | `sensor.multizone_heating_heat_pump_starts_today` | |
+| Tempo minimo residuo | `sensor.multizone_heating_minimum_run_time_remaining` | min. |
+| Boost attivo | `binary_sensor.multizone_heating_boost_active` | Solo con il sensore di rete. Attributi: zone, surplus grezzo, controlli tramonto e nuvole. |
+| Boost disponibile | `binary_sensor.multizone_heating_boost_available` | Diagnostica, solo con il sensore di rete. Attributi: bloccato da, controlli, attesa residua all'avvio. |
+| Controllo attivo | `switch.multizone_heating_control_active` | Configurazione. **Spento alla prima installazione.** |
+| Notifiche | `switch.multizone_heating_notifications` | Configurazione. Interruttore generale. |
+| Notifiche boost | `switch.multizone_heating_boost_notifications` | Configurazione. |
+| Notifiche anomalie | `switch.multizone_heating_anomaly_notifications` | Configurazione. |
+| Notifiche stato sistema | `switch.multizone_heating_system_state_notifications` | Configurazione. |
 
 Gli switch mantengono lo stato dopo un riavvio. Gli switch delle notifiche
 sono accesi alla prima installazione.
 
 ### Per zona (un dispositivo per zona)
 
-| Entità | Tipo | Note |
+Gli `entity_id` iniziano con `multizone_heating_zone_<zona>_`, per esempio
+`sensor.multizone_heating_zone_camera_da_letto_forcing_reason`.
+
+| Entità | `entity_id` (parte finale) | Note |
 |---|---|---|
-| Richiesta naturale | binary sensor | Il sensore di richiesta del termostato. |
-| Forzata | binary sensor | |
-| Ragione forzatura | sensore | `Nessuna`, `Aggregazione`, `Tempo minimo`, `Boost` o le loro combinazioni. |
-| Temperatura attuale | sensore (°C) | La temperatura del termostato letta nell'ultimo ciclo. |
-| Distanza dal setpoint | sensore (°C) | Temperatura − setpoint: negativa sotto il setpoint, positiva sopra. |
-| Tempo morto | sensore (min), diagnostica | Media degli ultimi 7 giorni. |
-| Velocità di riscaldamento | sensore (°C/h), diagnostica | Media degli ultimi 7 giorni. |
-| Soglia di accensione misurata | sensore (°C), diagnostica | Temperatura − setpoint quando il termostato inizia a chiamare. |
-| Soglia di spegnimento misurata | sensore (°C), diagnostica | Temperatura − setpoint quando smette di chiamare. |
+| Richiesta naturale | `binary_sensor…_natural_demand` | Il sensore di richiesta del termostato. |
+| Forzata | `binary_sensor…_forced` | |
+| Valvola aperta | `binary_sensor…_valve_open` | Il finecorsa della valvola letto nell'ultimo ciclo; non disponibile quando non lo è il finecorsa. |
+| Ragione forzatura | `sensor…_forcing_reason` | `Nessuna`, `Aggregazione`, `Tempo minimo`, `Boost` o le loro combinazioni. |
+| Temperatura attuale | `sensor…_current_temperature` | °C. La temperatura del termostato letta nell'ultimo ciclo. |
+| Setpoint | `sensor…_setpoint` | °C. Il setpoint del termostato letto nell'ultimo ciclo. |
+| Distanza dal setpoint | `sensor…_distance_from_setpoint` | °C. Temperatura − setpoint: negativa sotto il setpoint, positiva sopra. |
+| Tempo morto | `sensor…_dead_time` | min, diagnostica. Media degli ultimi 7 giorni. |
+| Velocità di riscaldamento | `sensor…_heating_rate` | °C/h, diagnostica. Media degli ultimi 7 giorni. |
+| Soglia di accensione misurata | `sensor…_measured_on_threshold` | °C, diagnostica. Temperatura − setpoint quando il termostato inizia a chiamare. |
+| Soglia di spegnimento misurata | `sensor…_measured_off_threshold` | °C, diagnostica. Temperatura − setpoint quando smette di chiamare. |
 
 ### Mansarda (solo se configurata)
 
 Per ogni termostato della mansarda: **Tempo morto {termostato}** e
-**Velocità di riscaldamento {termostato}** (diagnostica).
+**Velocità di riscaldamento {termostato}** (diagnostica), per esempio
+`sensor.multizone_heating_attic_airleaf_1_dead_time`.
 
 Le stime valgono `sconosciuto` fino alla prima misura valida. Gli attributi
 indicano i giorni con dati e il numero di misure.
+
+### Aggiornamento dalla 0.1.1 o precedenti
+
+La versione 0.1.2 rinomina **una volta sola** le entità esistenti secondo lo
+schema qui sopra (per esempio `sensor.camera_da_letto_forcing_reason` →
+`sensor.multizone_heating_zone_camera_da_letto_forcing_reason`). Storico e
+statistiche seguono i nuovi id. **Aggiorna le dashboard, le automazioni e gli
+script che usano i vecchi id.** Se un nuovo id è già usato da un'altra
+entità, quell'entità non viene rinominata e nel log compare un WARNING.
+
+## Dashboard
+
+L'azione **Multizone Heating: Genera dashboard**
+(`multizone_heating.generate_dashboard`) restituisce una dashboard pronta,
+costruita dalla tua configurazione e con gli `entity_id` reali:
+
+1. **Strumenti per sviluppatori → Azioni**, scegli *Multizone Heating: Genera
+   dashboard*, poi **Esegui azione**.
+2. Copia tutta la risposta.
+3. **Impostazioni → Dashboard → Aggiungi dashboard → Nuova dashboard da
+   zero**, aprila, **⋮ → Modifica dashboard → ⋮ → Editor di configurazione
+   grezza**, incolla e salva.
+
+La dashboard usa solo le card standard (vista a sezioni, heading, tile,
+gauge, entities) e contiene:
+
+- **Sistema**: stato, Controllo attivo (tocca per attivarlo o disattivarlo),
+  pompa di calore accesa, tempo minimo residuo, accensioni di oggi;
+- **Fotovoltaico** (solo con il sensore di rete): surplus filtrato, boost
+  attivo, boost disponibile, bloccato da, attesa residua all'avvio, zone in
+  boost;
+- **una sezione per zona**: temperatura attuale; distanza dal setpoint come
+  gauge da −3 a +3 °C (blu sotto, verde tra le soglie di aggancio e di
+  rilascio che hai configurato, rosso sopra); setpoint, richiesta naturale,
+  forzata, ragione forzatura, valvola aperta; le stime dei 7 giorni;
+- **Mansarda** (solo se configurata): le stime dei suoi termostati.
+
+I titoli sono nella lingua di Home Assistant; le entità disabilitate non
+compaiono. Rilancia l'azione dopo aver aggiunto o tolto una zona.
 
 ## Notifiche
 
@@ -384,6 +441,13 @@ uv pip install -r requirements_test.txt
 `engine.py` ed `estimator.py` contengono solo logica pura e non importano
 Home Assistant. La CI (`.github/workflows/validate.yml`) esegue hassfest e
 l'azione HACS.
+
+L'icona dell'integrazione (`custom_components/multizone_heating/brand/icon.png`
+e `icon@2x.png`) è disegnata da `scripts/make_brand_icon.py`:
+
+```bash
+.venv/bin/python scripts/make_brand_icon.py
+```
 
 ## Release
 

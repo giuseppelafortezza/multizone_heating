@@ -12,7 +12,11 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, override
 
-from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
+from homeassistant.components.switch import (
+    DOMAIN as SWITCH_DOMAIN,
+    SwitchEntity,
+    SwitchEntityDescription,
+)
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -80,6 +84,7 @@ async def async_setup_entry(
 class MultizoneSwitch(MultizoneHeatingEntity, SwitchEntity):
     """A configuration switch backed by the controller."""
 
+    platform_domain = SWITCH_DOMAIN
     entity_description: MultizoneSwitchDescription
 
     @property

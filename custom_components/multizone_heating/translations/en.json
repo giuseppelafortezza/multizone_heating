@@ -290,10 +290,17 @@
     "min_run_cause_attic_only": "run caused only by the attic",
     "min_run_cause_zones_unavailable": "zones unavailable",
     "min_run_cause_zones_at_tmax": "zones at the maximum temperature",
-    "min_run_cause_unknown": "unknown cause"
+    "min_run_cause_unknown": "unknown cause",
+    "dashboard_title": "Heating",
+    "dashboard_system": "System",
+    "dashboard_pv": "Photovoltaics",
+    "dashboard_estimates": "Estimates (7-day average)"
   },
   "entity": {
     "binary_sensor": {
+      "heat_pump_on": {
+        "name": "Heat pump on"
+      },
       "boost_active": {
         "name": "Boost active",
         "state_attributes": {
@@ -372,6 +379,9 @@
           "off": "Not forced",
           "on": "Forced"
         }
+      },
+      "valve_open": {
+        "name": "Valve open"
       }
     },
     "sensor": {
@@ -426,6 +436,9 @@
       },
       "current_temperature": {
         "name": "Current temperature"
+      },
+      "setpoint": {
+        "name": "Setpoint"
       },
       "setpoint_distance": {
         "name": "Distance from setpoint"
@@ -513,6 +526,17 @@
       "notify_system_state": {
         "name": "System state notifications"
       }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Multizone Heating is not loaded: add or enable the integration first."
+    }
+  },
+  "services": {
+    "generate_dashboard": {
+      "name": "Generate dashboard",
+      "description": "Returns a ready-made dashboard with the entities of Multizone Heating (system, photovoltaics, zones and attic). Copy the response into the raw configuration editor of a new dashboard. Run it again after adding or removing a zone."
     }
   }
 }

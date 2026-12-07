@@ -14,6 +14,12 @@ SUBENTRY_ZONE: Final = "zone"
 SUBENTRY_ATTIC: Final = "attic"
 ATTIC_UNIQUE_ID: Final = "attic"
 
+# Config entry minor version: 2 = entity ids of REQUIREMENTS 10.30 (phase 11)
+CONFIG_MINOR_VERSION: Final = 2
+
+# Actions (REQUIREMENTS 10.29)
+SERVICE_GENERATE_DASHBOARD: Final = "generate_dashboard"
+
 # Configuration keys — General (entry options)
 CONF_VALVE_ACTUATOR: Final = "valve_actuator"
 CONF_CYCLE_SECONDS: Final = "cycle_seconds"

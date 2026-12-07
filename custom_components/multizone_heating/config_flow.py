@@ -71,6 +71,7 @@ from .const import (
     CONF_USE_SUNSET,
     CONF_VALVE_ACTUATOR,
     CONF_WEATHER,
+    CONFIG_MINOR_VERSION,
     DEFAULT_BOOST_HYSTERESIS_KW,
     DEFAULT_BOOST_START_DELAY_MINUTES,
     DEFAULT_BOOST_STOP_DELAY_MINUTES,
@@ -389,6 +390,7 @@ class MultizoneHeatingConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle the config flow for Multizone Heating (single instance)."""
 
     VERSION = 1
+    MINOR_VERSION = CONFIG_MINOR_VERSION  # 1.2: entity ids migrated (10.30)
 
     def __init__(self) -> None:
         """Initialize the flow."""

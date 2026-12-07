@@ -1,9 +1,11 @@
-"""Binary sensors (REQUIREMENTS 7, phases 4-5).
+"""Binary sensors (REQUIREMENTS 7, phases 4, 5 and 11).
 
-Global, only with a grid sensor (REQUIREMENTS 10.2): boost active and the
-"boost available" diagnostic (10.13).
-Per zone: natural demand ``R_z`` (thermostat demand, as read in the cycle) and
-forced ``F_z``.
+Global: heat pump on (the valve actuator as read in the cycle, 10.28); only
+with a grid sensor (REQUIREMENTS 10.2): boost active and the "boost
+available" diagnostic (10.13).
+Per zone: natural demand ``R_z`` (thermostat demand, as read in the cycle),
+forced ``F_z`` and valve open ``V_z`` (limit switch, 10.28).
+Inputs read as unavailable make the entity unavailable.
 """
 
 from __future__ import annotations
@@ -13,6 +15,8 @@ from dataclasses import dataclass
 from typing import Any, override
 
 from homeassistant.components.binary_sensor import (
+    DOMAIN as BINARY_SENSOR_DOMAIN,
+    BinarySensorDeviceClass,
     BinarySensorEntity,
     BinarySensorEntityDescription,
 )
@@ -73,7 +77,10 @@ def _boost_available_attributes(
 
 @dataclass(frozen=True, kw_only=True)
 class GlobalBinarySensorDescription(BinarySensorEntityDescription):
-    """Description of a global binary sensor."""
+    """Description of a global binary sensor.
+
+    ``None`` from ``value_fn`` makes the entity unavailable (input not read).
+    """
 
     value_fn: Callable[[CycleData], bool | None]
     attributes_fn: (
@@ -93,6 +100,12 @@ class ZoneBinarySensorDescription(BinarySensorEntityDescription):
 
 
 GLOBAL_BINARY_SENSORS: tuple[GlobalBinarySensorDescription, ...] = (
+    GlobalBinarySensorDescription(
+        key="heat_pump_on",
+        translation_key="heat_pump_on",
+        device_class=BinarySensorDeviceClass.RUNNING,
+        value_fn=lambda cycle: cycle.state.pdc_on,
+    ),
     GlobalBinarySensorDescription(
         key="boost_active",
         translation_key="boost_active",
@@ -120,6 +133,12 @@ ZONE_BINARY_SENSORS: tuple[ZoneBinarySensorDescription, ...] = (
         key="forced",
         translation_key="forced",
         value_fn=lambda _state, decision: decision.forced,
+    ),
+    ZoneBinarySensorDescription(
+        key="valve_open",
+        translation_key="valve_open",
+        device_class=BinarySensorDeviceClass.OPENING,
+        value_fn=lambda state, _decision: state.valve_open,
     ),
 )
 
@@ -149,7 +168,14 @@ async def async_setup_entry(
 class GlobalBinarySensor(MultizoneHeatingEntity, BinarySensorEntity):
     """A global binary sensor."""
 
+    platform_domain = BINARY_SENSOR_DOMAIN
     entity_description: GlobalBinarySensorDescription
+
+    @property
+    @override
+    def available(self) -> bool:
+        """Unavailable when the value could not be read in the last cycle."""
+        return super().available and self.is_on is not None
 
     @property
     @override
@@ -172,6 +198,7 @@ class GlobalBinarySensor(MultizoneHeatingEntity, BinarySensorEntity):
 class ZoneBinarySensor(MultizoneHeatingZoneEntity, BinarySensorEntity):
     """A zone binary sensor."""
 
+    platform_domain = BINARY_SENSOR_DOMAIN
     entity_description: ZoneBinarySensorDescription
 
     def _value(self) -> bool | None:

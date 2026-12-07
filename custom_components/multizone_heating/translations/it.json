@@ -290,10 +290,17 @@
     "min_run_cause_attic_only": "accensione dovuta solo alla mansarda",
     "min_run_cause_zones_unavailable": "zone non disponibili",
     "min_run_cause_zones_at_tmax": "zone alla temperatura massima",
-    "min_run_cause_unknown": "causa sconosciuta"
+    "min_run_cause_unknown": "causa sconosciuta",
+    "dashboard_title": "Riscaldamento",
+    "dashboard_system": "Sistema",
+    "dashboard_pv": "Fotovoltaico",
+    "dashboard_estimates": "Stime (media 7 giorni)"
   },
   "entity": {
     "binary_sensor": {
+      "heat_pump_on": {
+        "name": "Pompa di calore accesa"
+      },
       "boost_active": {
         "name": "Boost attivo",
         "state_attributes": {
@@ -372,6 +379,9 @@
           "off": "Non forzata",
           "on": "Forzata"
         }
+      },
+      "valve_open": {
+        "name": "Valvola aperta"
       }
     },
     "sensor": {
@@ -426,6 +436,9 @@
       },
       "current_temperature": {
         "name": "Temperatura attuale"
+      },
+      "setpoint": {
+        "name": "Setpoint"
       },
       "setpoint_distance": {
         "name": "Distanza dal setpoint"
@@ -513,6 +526,17 @@
       "notify_system_state": {
         "name": "Notifiche stato sistema"
       }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Multizone Heating non è caricata: aggiungi o abilita prima l'integrazione."
+    }
+  },
+  "services": {
+    "generate_dashboard": {
+      "name": "Genera dashboard",
+      "description": "Restituisce una dashboard pronta con le entità di Multizone Heating (sistema, fotovoltaico, zone e mansarda). Copia la risposta nell'editor di configurazione grezza di una nuova dashboard. Rilanciala dopo aver aggiunto o tolto una zona."
     }
   }
 }
