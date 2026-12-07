@@ -118,7 +118,9 @@ def stored(hass_storage: dict[str, Any], entry: MockConfigEntry) -> dict[str, An
 async def setup(
     hass: HomeAssistant, entry: MockConfigEntry
 ) -> MultizoneHeatingController:
-    entry.add_to_hass(hass)
+    # Some tests add the entry first, to know the subentry ids for the store
+    if hass.config_entries.async_get_entry(entry.entry_id) is None:
+        entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     return entry.runtime_data.controller
@@ -279,3 +281,44 @@ async def test_restore_postponed_while_actuator_unavailable(
     assert controller.data.decisions.min_run_active is True
     assert outputs(turn_on) == ["switch.zone_1_output"]
     assert stored(hass_storage, entry)["engine"]["pdc_started"] == started.isoformat()
+
+
+async def test_no_command_until_actuator_read(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    entry: MockConfigEntry,
+    turn_on: list[ServiceCall],
+    turn_off: list[ServiceCall],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Actuator unavailable at startup: no command until it is read (10.24).
+
+    The engine would treat the unknown heat pump as off and turn off the
+    output forced for the minimum run time.
+    """
+    entry.add_to_hass(hass)
+    started = dt_util.utcnow() - timedelta(minutes=10)
+    store(
+        hass_storage,
+        entry,
+        control_active=True,
+        engine={"pdc_started": started.isoformat(), "run_zones": [zone_id(entry, 1)]},
+    )
+    hass.states.async_set(VALVE_ACTUATOR, STATE_UNAVAILABLE)
+    set_zone(hass, 1, t=21.2, sp=21.0, output=True)  # forced before the restart
+    set_zone(hass, 2, t=22.0, sp=21.0)
+
+    controller = await setup(hass, entry)
+    await controller.async_refresh()
+
+    # The engine would turn the output off, but nothing is sent
+    commands = controller.data.decisions.commands
+    assert [c.zone_id for c in commands] == [zone_id(entry, 1)]
+    assert turn_on == [] and turn_off == []
+    assert caplog.text.count("output commands postponed") == 1
+
+    hass.states.async_set(VALVE_ACTUATOR, STATE_ON)
+    await controller.async_refresh()
+
+    assert outputs(turn_on) == ["switch.zone_1_output"]
+    assert turn_off == []

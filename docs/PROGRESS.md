@@ -9,8 +9,8 @@
 | 4 | Entità | ✅ Completata (commit `ef01f71`) |
 | 5 | Boost | ✅ Completata (commit `d0e5ee7`) |
 | 6 | `estimator.py` + storage + diagnostica + test | ✅ Completata (commit `1d2ab9a`) |
-| 7 | Notifiche e log | ✅ Completata — in attesa di approvazione |
-| 8 | Revisione, README, checklist | ⏳ Da fare |
+| 7 | Notifiche e log | ✅ Completata (commit `32fc77c`) |
+| 8 | Revisione, README, checklist | ✅ Completata — in attesa di approvazione |
 
 ---
 
@@ -402,8 +402,8 @@
   - `ConfigEntry.async_create_background_task` (task annullati allo scaricamento);
   - `notify.send_message` con `message` e `title`.
 
-### Decisioni prese (da confermare: non ho ricevuto risposta alle 4 domande del piano)
-Ho applicato le proposte del piano. Per questo **non le ho aggiunte a REQUIREMENTS §10**: lo farò dopo la tua conferma.
+### Decisioni prese (confermate in Fase 8: REQUIREMENTS 10.20–10.23)
+Ho applicato le proposte del piano; l'utente le ha confermate all'inizio della Fase 8.
 1. **Ripetizione (opzione A)**: notifica quando l'anomalia compare, poi un promemoria ogni intervallo finché resta attiva. La stessa anomalia (tipo + zona) non parte mai due volte nello stesso intervallo, anche se sparisce e ricompare. Con gli switch spenti l'anomalia non conta come inviata, quindi parte appena lo switch si riaccende.
 2. **Anomalia risolta**: nessuna notifica, solo INFO nel log (già presente).
 3. **Stato dopo un riavvio o una ricarica**: notifica solo se lo stato è diverso dall'ultimo salvato; al primo avvio assoluto non c'è notifica. Lo stato viene registrato anche con lo switch spento, quindi i cambi avvenuti a switch spento non vengono recuperati dopo.
@@ -424,3 +424,68 @@ Ho applicato le proposte del piano. Per questo **non le ho aggiunte a REQUIREMEN
 8. Test della Fase 3 con l'ERROR "already exists" (Fase 6, punto 9): da sistemare in Fase 8.
 9. **Notifica persa durante una ricarica**: il task di invio è legato alla voce e viene annullato se l'integrazione si ricarica (modifica della configurazione) o HA si ferma proprio durante l'invio. L'anomalia risulta già inviata, quindi torna solo con il promemoria successivo. Caso raro; da valutare in Fase 8.
 10. **Descrizione dell'intervallo** nel config flow ("Minimum time before the same anomaly is notified again"): è corretta per l'opzione A. Se scegli l'opzione B va aggiornata.
+
+---
+
+## Fase 8 — Revisione, README, checklist
+
+### Fatto
+- **Revisione completa** del codice contro le sezioni 1–8 e i chiarimenti 10.1–10.24 (tabella sotto). Nessun difetto nuovo trovato; corretti i due punti aperti previsti per questa fase.
+- `controller.py`: **nessun comando alle uscite finché l'Attuatore valvole non è stato letto almeno una volta** dall'avvio o dalla ricarica (10.24, risposta 3A). Il WARNING esistente ora dice anche che i comandi sono sospesi; i comandi saltati finiscono in un DEBUG "commands suspended". Prima il motore trattava la PdC sconosciuta come spenta e poteva spegnere un'uscita forzata per il tempo minimo.
+- `tests/test_controller.py`:
+  - `setup()` aggiunge la voce solo se non c'è già: sparito l'ERROR "An entry with the id … already exists" dei tre test della Fase 3 (problema aperto Fase 6, punto 9);
+  - nuovo test `test_no_command_until_actuator_read`: Attuatore non disponibile all'avvio con un'uscita accesa durante il tempo minimo → il motore chiederebbe `turn_off`, ma non parte nessun comando; un solo WARNING; appena l'Attuatore è acceso parte il `turn_on` della zona e nessun `turn_off`.
+- `README.md` e `README.it.md` riscritti, con lo stesso contenuto: come funziona, requisiti, installazione, checklist dei prerequisiti (sez. 2), configurazione pagina per pagina con i default, tabella delle entità, notifiche, log con l'esempio `logger:`, test di messa in servizio (i 5 passi della sez. 9 più i 2 controlli approvati: frequenza di aggiornamento dei sensori e notifica di prova), limiti noti, sviluppo, release, licenza.
+- `docs/REQUIREMENTS.md`: chiarimenti **10.20–10.24** (sezioni 1–8 invariate).
+
+### Revisione contro i requisiti
+
+✅ coperto · ⚠️ coperto con un limite (vedi README "Limiti noti")
+
+| Requisito | Dove | Test | Esito |
+|---|---|---|---|
+| 1 — Supervisore, "Controllo attivo" spento = nessun comando | `controller._async_apply`, `switch.py` | `test_controller`, `test_entities` | ✅ |
+| 1 — Solo riscaldamento, HACS | nessuna logica di raffrescamento; `hacs.json` | `test_init` (JSON) | ✅ (CI da verificare) |
+| 2 — Attuatore valvole mai comandato | comandi solo sulle uscite delle zone; config flow vieta uscita = Attuatore | `test_config_flow` | ✅ |
+| 2 — Rete W/kW, segno | `controller._read_grid` | `test_boost` | ✅ |
+| 3 — Definizioni, `D_z`, attiva = R or F | `engine` | `test_engine` | ✅ |
+| 4.1 — Validazione, esclusione, Text 200, Tmin | `engine._validate_zones` | `test_engine` | ✅ |
+| 4.2 — Avvio PdC persistente, contatore, ripristino (4 casi) | `engine._track_run`, `restore_memory`, `controller._restore_if_needed` | `test_engine`, `test_controller` | ✅ (+10.24) |
+| 4.3 — Aggregazione (innesco, ingresso ordinato, rilascio) | `engine._aggregation` | `test_engine` | ✅ |
+| 4.4 — Tempo minimo, anomalia con causa | `engine.decide`, `_min_run_cause` | `test_engine`, `test_notify` | ✅ |
+| 4.5 — Boost (filtro, ritardi, isteresi, tramonto, nuvole, zone, Tmax) | `engine._update_boost`, `_boost_forcing`, `controller` (ingressi) | `test_engine`, `test_boost` | ⚠️ sensori lenti |
+| 4.6 — Composizione, `turn_on` a ogni ciclo, `turn_off`, pulizia all'avvio | `engine.decide`, `controller._async_apply` | `test_engine`, `test_controller` | ✅ |
+| 4.7 — Mansarda, punto di estensione | `engine.attic_extension` | `test_engine`, `test_entities` | ✅ (logica rimandata per requisito) |
+| 4.8 — Stato sistema e attributi | `engine._system_state`, `sensor.py` | `test_engine`, `test_entities` | ✅ |
+| 5 — Stimatore (t0, mediana, salita, tempo morto, pendenza, isteresi, 7 giorni) | `estimator.py` | `test_estimator`, `test_entities` | ⚠️ riavvio in corso di misura, sensori lenti |
+| 6 — Config flow + subentry, options, riconfigurazione | `config_flow.py` | `test_config_flow` (con e senza mansarda) | ✅ |
+| 7 — Entità (zona, mansarda, globali, configurazione), `has_entity_name`, `translation_key`, diagnostica, unique_id stabili | `sensor.py`, `binary_sensor.py`, `switch.py`, `entity.py` | `test_entities` | ✅ |
+| 7 — Notifiche per categoria, intervallo | `notify.py` | `test_notify` | ⚠️ notifica persa durante una ricarica |
+| 7 — Log a 4 livelli | `controller.py`, `notify.py` | controllati con `log_level=DEBUG` | ✅ |
+| 8 — Struttura, manifest, test minimali, README IT/EN | repository | — | ✅ |
+| Regole `.clinerules` — engine/estimator senza HA, async, type hints, ruff, en+it | tutto | `test_engine`/`test_estimator` (controllo `ast`), `test_init` (traduzioni allineate) | ✅ |
+
+Controlli aggiuntivi: `strings.json` identico a `translations/en.json`; `it.json` con le stesse chiavi; manifest con tutte le chiavi richieste (`codeowners`, `documentation`, `issue_tracker` con `giuseppelafortezza`); azioni CI `actions/checkout@v4`, `home-assistant/actions/hassfest@master`, `hacs/action@main`.
+
+### Verifiche
+- `.venv/bin/ruff check .` → pulito; `.venv/bin/ruff format --check .` → pulito.
+- `.venv/bin/pytest` → **151 passed**; nessun ERROR "already exists" nei log dei test.
+
+### Decisioni prese
+- **10.20–10.23**: le 4 scelte della Fase 7 confermate dall'utente (risposta 1).
+- **10.24**: comandi sospesi finché l'Attuatore valvole non è letto (risposta 3A).
+- **Notifica persa durante una ricarica**: resta un limite noto, scritto nel README (risposta 4A).
+- **Checklist di messa in servizio**: aggiunti i controlli 6 (frequenza di aggiornamento dei sensori) e 7 (notifica di prova) (risposta 6).
+- **Segnaposto `OWNER`**: sostituito con l'utente GitHub `giuseppelafortezza` (https://github.com/giuseppelafortezza) in `manifest.json` (`codeowners`, `documentation`, `issue_tracker`) e `LICENSE`; repository assunto `multizone_heating`. URL del repository aggiunto al passo di installazione HACS dei due README.
+- **Copyright in `LICENSE`**: usato lo username GitHub, in mancanza di un nome indicato.
+- **Versione**: `0.1.0` confermata dall'utente per la prima release.
+
+### Cosa resta
+- Creare su GitHub il repository `giuseppelafortezza/multizone_heating` (se diverso, aggiornare `manifest.json` e i README).
+- Dopo il push: controllare hassfest e l'azione HACS; poi eseguire il test di messa in servizio del README sull'impianto.
+
+### Problemi aperti
+1. Test su HA 2026.10.4 invece di 2026.12 (Fase 1, punto 2): plugin per la 2026.12 non ancora disponibile.
+2. Azione HACS dopo il Marketplace (Fase 0, punto 3) e hassfest (Fase 4, punto 5): da controllare al primo push.
+3. Da verificare sull'impianto durante la messa in servizio (passo 6): sensore di rete e termostati che si aggiornano di rado.
+4. Limiti noti documentati nel README: anomalia "non si scalda" dopo un riavvio, notifica persa durante una ricarica.

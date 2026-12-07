@@ -25,7 +25,10 @@ Every cycle:
 
 The loop starts once Home Assistant has started, so that the Shelly and Tuya
 entities are already loaded. The run state is restored on the first cycle in
-which the valve actuator is available (REQUIREMENTS 4.2).
+which the valve actuator is available (REQUIREMENTS 4.2). Until then no
+command is sent to the outputs (REQUIREMENTS 10.24): with the heat pump state
+unknown the engine would treat it as off and could turn off an output needed
+by the minimum run time; outputs left on fall back by their Auto OFF.
 """
 
 from __future__ import annotations
@@ -700,7 +703,9 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
             if not self._restore_warned:
                 self._restore_warned = True
                 LOGGER.warning(
-                    "Valve actuator %s unavailable: run state restore postponed",
+                    "Valve actuator %s unavailable: run state restore and output "
+                    "commands postponed until it is read (outputs left on fall "
+                    "back by their Auto OFF)",
                     self.config.valve_actuator,
                 )
             return memory
@@ -926,12 +931,22 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
     # -- Actuation ----------------------------------------------------------
 
     async def _async_apply(self, commands: tuple[Command, ...]) -> None:
-        """Execute the commands in order, or only log them (REQUIREMENTS 4.6)."""
+        """Execute the commands in order, or only log them (REQUIREMENTS 4.6).
+
+        No command is sent before the valve actuator has been read once since
+        the start (REQUIREMENTS 10.24).
+        """
         if not commands:
             return
         if not self._control_active:
             LOGGER.debug(
                 "Control inactive, would have done: %s",
+                ", ".join(self._describe_command(c) for c in commands),
+            )
+            return
+        if not self._restored:
+            LOGGER.debug(
+                "Valve actuator not read yet since the start, commands suspended: %s",
                 ", ".join(self._describe_command(c) for c in commands),
             )
             return

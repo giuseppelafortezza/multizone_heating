@@ -2,28 +2,376 @@
 
 [Italiano](README.it.md)
 
-> **Work in progress** — this README is a placeholder. Full documentation
-> (configuration, entities, commissioning checklist) will be written in Phase 8.
+Home Assistant custom integration that **supervises** a multi-zone heat pump
+heating system built on Shelly devices and the existing **TA1** script.
+**Heating only**: there is no cooling logic.
 
-Home Assistant custom integration that supervises a multi-zone heat pump
-heating system driven by Shelly devices and the existing TA1 script.
-Heating only.
+The integration does not replace the thermostats or TA1. It reads the zones
+and, when it is worth it, **forces** some zones through the free output of
+their Shelly 1 Mini. The goals are fewer heat pump starts (aggregation and
+minimum run time) and more self-consumption of photovoltaic energy (PV
+boost). It never commands the **valve actuator** (the TA1 output that turns
+the heat pump on).
 
-## Installation (HACS / Marketplace)
+## Contents
 
-1. In Home Assistant, add this repository as a custom repository of type
-   **Integration**.
+- [How it works](#how-it-works)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [System prerequisites checklist](#system-prerequisites-checklist)
+- [Configuration](#configuration)
+- [Entities](#entities)
+- [Notifications](#notifications)
+- [Logs](#logs)
+- [Commissioning test](#commissioning-test)
+- [Known limitations](#known-limitations)
+- [Development](#development)
+- [Releases](#releases)
+- [License](#license)
+
+## How it works
+
+A control cycle runs every 60 s (configurable, 10–120 s) and, in order:
+
+1. **Reads and validates** all the entities. A zone whose thermostat, 1 Mini
+   input or 1 Mini output is unavailable is **excluded**: it is never forced
+   and an anomaly is raised. A valve status (Text 200) containing `GUASTO` or
+   `ERRORE`, or a temperature below the zone minimum, also raises an anomaly.
+   A low temperature is only notified: there is no frost protection.
+2. **Tracks the heat pump run.** The heat pump state is read from the valve
+   actuator. The start time is saved, so the minimum run time survives a
+   restart of Home Assistant. Starts are also counted per day.
+3. **Minimum run time** (default 60 min). Every zone that was active during
+   the current run stays forced until the minimum run time has elapsed, even
+   if it is satisfied. A calling zone is forced only once its thermostat
+   stops calling.
+4. **Aggregation.** Once a calling zone gets close to its setpoint (setpoint −
+   0.2 °C), every other zone below its setpoint is forced too, so they heat
+   during the same run. An aggregated zone is released at setpoint + 0.3 °C,
+   but only after the minimum run time.
+5. **PV boost** (only with a grid exchange sensor). The surplus is computed as
+   `−grid exchange + heat pump power` (the power counts only while the heat
+   pump runs) and filtered (τ = 10 min). The boost starts after the filtered
+   surplus has stayed ≥ 1.5 kW for 5 min. It ends after the filtered surplus
+   has stayed below 1.2 kW for 10 min. With the heat pump off, a boost also
+   needs the next sunset to be at least the minimum run time away and,
+   optionally, a forecast cloud coverage ≤ 70 %. During a boost every zone
+   below its boost temperature is forced.
+6. **Actuation.** The forced zones get `switch.turn_on` on their 1 Mini output
+   **at every cycle**, which renews the Shelly Auto OFF. Zones no longer
+   forced get `switch.turn_off`. A zone is never forced at or above its
+   maximum temperature.
+7. **Estimator** (diagnostics only). For every zone and AirLeaf thermostat it
+   measures dead time and heating rate, and for every zone the real switching
+   thresholds of the thermostat. The exposed values are 7-day means.
+
+With **Control active** off, the integration still reads, computes,
+estimates, logs and notifies, but **sends no command**: the DEBUG log shows
+what it would have done.
+
+The **attic** (fan coil with AirLeaf thermostats) is optional. Its demand
+counts for the heat pump run, the minimum run time and the system state. It
+cannot be forced, so it is never forced, aggregated or boosted. Its specific
+logic will be defined later.
+
+## Requirements
+
+- Home Assistant **2026.12.0** or newer.
+- Temperatures in **°C**. With another unit system the integration logs a
+  warning and does not convert anything.
+- Per zone: a `climate` thermostat, a Shelly 1 Mini with the thermostat
+  contact on its input (`binary_sensor`) and a free output (`switch`), and the
+  valve limit switch (`binary_sensor`). The Text 200 valve status is optional.
+- The valve actuator: the `switch` of the TA1 Shelly (.211).
+- Optional: a grid exchange power sensor (W or kW), a `weather` entity with
+  hourly forecasts, `sun.sun`, notify actions or notify entities.
+
+## Installation
+
+1. In HACS (the Marketplace), add
+   `https://github.com/giuseppelafortezza/multizone_heating` as a
+   **custom repository** of type **Integration**.
 2. Install **Multizone Heating** and restart Home Assistant.
 3. Go to **Settings → Devices & services → Add integration** and search for
-   **Multizone Heating**.
+   **Multizone Heating**. Only one instance can be configured.
 
-Requires Home Assistant **2026.12.0** or newer.
+## System prerequisites checklist
+
+Check these before turning on **Control active**:
+
+- [ ] Input of the thermostat 1 Mini (.206–.210) in **Detached** mode (already
+      done: only to be checked).
+- [ ] **Auto OFF = 600 s** on the output of the thermostat 1 Mini. Every
+      `turn_on` from Home Assistant restarts the timer, so if Home Assistant
+      stops, every forcing ends within 10 minutes.
+- [ ] Script **TA1** changed so that the zone demand is **input OR output** of
+      the 1 Mini. This change is outside the scope of this project.
+- [ ] The required Shelly entities are enabled in Home Assistant: detached
+      inputs, limit switches, Text 200.
+
+## Configuration
+
+The first setup has three pages: General, Energy/PV, Notifications. All
+settings can be changed later without reinstalling:
+
+- **Configure** opens a menu with General, Energy/PV and Notifications.
+- Zones and attic are added from the integration page (**Add zone**,
+  **Add attic**) and changed with **Reconfigure**.
+
+Every change reloads the integration.
+
+### General
+
+| Field | Default | Notes |
+|---|---|---|
+| Valve actuator | — | Switch of the TA1 Shelly (.211). Only read, never commanded. |
+| Cycle duration | 60 s | 10–120 s: it must stay well below the valve closing time (> 3 min). |
+| Minimum run time | 60 min | |
+| Aggregation engage threshold | 0.2 °C | |
+| Aggregation release threshold | 0.3 °C | |
+
+### Energy / PV
+
+| Field | Default | Notes |
+|---|---|---|
+| Grid exchange sensor | — | Optional. Positive = import, negative = export, W or kW. Without it the PV boost is disabled. |
+| Invert sign | off | Enable if your sensor is positive when exporting. |
+| Heat pump power | 1.35 kW | Nominal electrical power. |
+| Boost threshold | 1.5 kW | |
+| Boost hysteresis | 0.3 kW | Must be lower than the threshold. |
+| Filter time constant | 10 min | |
+| Boost start delay | 5 min | |
+| Boost stop delay | 10 min | |
+| Weather | — | Optional, only entities with hourly forecasts. Read at most every 15 min and never at night. |
+| Cloud coverage threshold | 70 % | The highest forecast covering the next hour is used. |
+| Use sunset | on | Requires `sun.sun`. If it is missing the check is skipped. |
+
+### Zone (one per zone)
+
+| Field | Default | Notes |
+|---|---|---|
+| Name | — | e.g. Living. |
+| Thermostat | — | `climate` (Avatto WT410). |
+| Thermostat input | — | 1 Mini input (natural demand). |
+| Forcing output | — | 1 Mini output. Owned by the integration: do not use it elsewhere. |
+| Valve limit switch | — | Shelly 2PM. |
+| Valve status (Text 200) | — | Optional. |
+| Boost re-entry delta | 0.5 °C | |
+| Minimum temperature | 15 °C | Below it: anomaly (notification only). |
+| Maximum temperature | 30 °C | Safety limit: the zone is never forced at or above it. |
+| Boost temperature | 24 °C | Must satisfy minimum < boost < maximum. |
+
+### Attic (optional, at most one)
+
+| Field | Notes |
+|---|---|
+| Name | e.g. Attic. |
+| AirLeaf thermostats | 1 to 3 `climate` entities. |
+| Demand limit switch | Channel 1 limit switch of the Shelly 2PM .204. |
+
+### Notifications
+
+| Field | Default | Notes |
+|---|---|---|
+| Notify actions | — | Legacy actions, e.g. `notify.mobile_app_phone`. |
+| Notify entities | — | `notify` entities, used with `notify.send_message`. |
+| Repeat interval | 30 min | Minimum time before the same anomaly is notified again. |
+
+## Entities
+
+Entity names follow the Home Assistant language (English or Italian).
+
+### Global (device "Multizone Heating")
+
+| Entity | Type | Notes |
+|---|---|---|
+| System state | sensor | `Error`, `Boost`, `Minimum run time`, `Aggregation`, `Demand`, `Off`, in this priority. Attributes: control active, forced zones with their reasons, minimum run time remaining. |
+| Filtered surplus | sensor (kW) | Only with a grid sensor. |
+| Heat pump starts today | sensor | |
+| Minimum run time remaining | sensor (min) | |
+| Boost active | binary sensor | Only with a grid sensor. Attributes: zones, raw surplus, sunset and cloud checks. |
+| Boost available | binary sensor, diagnostic | Only with a grid sensor. Attributes: blocked by, checks, start delay remaining. |
+| Control active | switch, config | **Off at the first installation.** |
+| Notifications | switch, config | General switch. |
+| Boost notifications | switch, config | |
+| Anomaly notifications | switch, config | |
+| System state notifications | switch, config | |
+
+The switches keep their state across restarts. The notification switches are
+on at the first installation.
+
+### Per zone (one device per zone)
+
+| Entity | Type | Notes |
+|---|---|---|
+| Natural demand | binary sensor | The 1 Mini input. |
+| Forced | binary sensor | |
+| Forcing reason | sensor | `None`, `Aggregation`, `Minimum run time`, `Boost` or their combinations. |
+| Distance from setpoint | sensor (°C) | Setpoint − temperature. |
+| Dead time | sensor (min), diagnostic | 7-day mean. |
+| Heating rate | sensor (°C/h), diagnostic | 7-day mean. |
+| Measured on threshold | sensor (°C), diagnostic | Temperature − setpoint when the thermostat starts calling. |
+| Measured off threshold | sensor (°C), diagnostic | Temperature − setpoint when it stops calling. |
+
+### Attic (only if configured)
+
+For every AirLeaf thermostat: **Dead time {thermostat}** and **Heating rate
+{thermostat}** (diagnostic).
+
+The estimates are `unknown` until the first valid measurement. Their
+attributes show the days with data and the number of measurements.
+
+## Notifications
+
+A notification is sent only when the **Notifications** switch and the switch
+of its category are both on. Notifications are also sent while Control
+active is off.
+
+- **Boost**: one at the start and one at the end, with the filtered surplus
+  and the zones involved.
+- **Anomalies**: Text 200 fault, unavailable entities (zone, valve actuator,
+  attic limit switch, grid sensor, all zones), temperature below the minimum,
+  zone at the maximum temperature, heat pump stopped before the minimum run
+  time (with the cause), forced zone not heating.
+
+  A zone is "not heating" when it is forced, its valve is open, the heat pump
+  is on and its temperature has not risen within twice its estimated dead
+  time (60 min without an estimate).
+
+  Anomalies of the same cycle are grouped in one message. An anomaly is sent
+  when it appears, then repeated every repeat interval while it stays active.
+  It is never sent twice within the interval. A resolved anomaly is only
+  logged.
+- **System state**: at every change. After a restart or a reload a
+  notification is sent only if the state differs from the last one notified.
+
+Texts follow the Home Assistant language (English or Italian).
+
+## Logs
+
+The logger is `custom_components.multizone_heating`:
+
+- **DEBUG**: every cycle, one line per zone, commands, "would have done"
+  decisions, boost details, notifications sent or suppressed.
+- **INFO**: state changes, forced zones, heat pump start/stop, boost
+  start/end, recorded estimates, resolved anomalies.
+- **WARNING**: anomalies, when they appear.
+- **ERROR**: failed commands or notifications.
+
+To see the details, add this to `configuration.yaml` and restart:
+
+```yaml
+logger:
+  default: warning
+  logs:
+    custom_components.multizone_heating: debug
+```
+
+## Commissioning test
+
+Do these steps in order, after the [prerequisites
+checklist](#system-prerequisites-checklist) and with the DEBUG log enabled.
+
+1. **Dry run.** Leave **Control active** off for at least a day. In the log,
+   check the `Control inactive, would have done: …` lines and the per-zone
+   lines (`T`, `SP`, `R`, `D`, forced, reasons). They must match what you
+   expect from the rules above.
+2. **Forcing.** Turn on **Control active**. Raise the setpoint of a zone until
+   its thermostat calls and the heat pump starts. Then lower it until the
+   thermostat stops calling. The zone must become **Forced** with reason
+   `Minimum run time`. Its 1 Mini output must be on and renewed every cycle
+   (one `turn_on` per cycle in the log). The valve and the heat pump must stay
+   on through TA1.
+3. **Fallback.** While a zone is forced, stop Home Assistant or disable the
+   integration. The 1 Mini output must turn off by itself within 10 minutes
+   (Auto OFF).
+4. **Restart during the minimum run time.** Restart Home Assistant while
+   **Minimum run time remaining** is above zero. After the restart the log
+   shows `Run state restored: heat pump on since …`, and the remaining time
+   continues from where it was instead of starting again.
+5. **PV boost.** Simulate the surplus with a test sensor, for example:
+
+   ```yaml
+   input_number:
+     test_grid_power:
+       name: Test grid power
+       min: -5000
+       max: 5000
+       step: 100
+       unit_of_measurement: W
+
+   template:
+     - sensor:
+         - name: Test grid exchange
+           unit_of_measurement: W
+           device_class: power
+           state: "{{ states('input_number.test_grid_power') }}"
+   ```
+
+   Select **Test grid exchange** as the grid exchange sensor and set the
+   input to −3000 W (export).
+   - **Filtered surplus** must rise and **Boost available** must turn on. Its
+     **Start delay remaining** attribute counts down from 5 minutes.
+   - **Boost active** must turn on after the start delay, and the zones below
+     their boost temperature must be forced.
+   - Then set the input to +500 W (import). The boost must end only after the
+     filtered surplus has stayed below the threshold minus the hysteresis for
+     the stop delay.
+
+   With the heat pump off, the boost does not start if sunset is closer than
+   the minimum run time or, with a weather entity, the forecast is too cloudy.
+   The log tells which check postponed it. At the end, select the real grid
+   sensor again.
+6. **Sensor update rate.** In the history, check how often the grid sensor and
+   the `current_temperature` of the thermostats change. If they update much
+   less often than the cycle (for example every 5 minutes), the filtered
+   surplus counts the same value several times and the dead time can come out
+   a few minutes longer (see [Known limitations](#known-limitations)).
+7. **Test notification.** With the notification switches on, set the minimum
+   temperature of a zone above its current temperature. Keep it below the
+   boost temperature. A "temperature below the minimum" notification must
+   reach every configured target, in the Home Assistant language. Then set
+   the minimum temperature back.
+
+## Known limitations
+
+- **No frost protection and no cooling.** A low temperature is only notified.
+- **Valve actuator unavailable at startup.** No output command is sent until
+  the valve actuator has been read once. Outputs left on fall back within
+  10 minutes thanks to the Auto OFF.
+- **Sensors updating rarely.** The surplus filter and the estimator use the
+  last value read at every cycle. A sensor that updates every few minutes
+  makes the filter count the same value several times and can make the dead
+  time a few minutes longer.
+- **Restart during a heating run.** Measurements in progress are not saved.
+  If Home Assistant restarts while a zone is heating, that run is not
+  measured, so the "forced zone not heating" anomaly cannot be raised until
+  the next run.
+- **Notification lost during a reload.** If the integration reloads (any
+  configuration change) or Home Assistant stops exactly while a notification
+  is being sent, that notification is lost. It comes back with the next
+  reminder if the anomaly is still active.
+- **Attic.** Its specific logic is not implemented yet (extension point in
+  `engine.py`).
+
+## Development
+
+```bash
+uv venv --python 3.14
+uv pip install -r requirements_test.txt
+.venv/bin/ruff check . && .venv/bin/ruff format --check .
+.venv/bin/pytest
+```
+
+`engine.py` and `estimator.py` are pure logic and do not import Home
+Assistant. The CI (`.github/workflows/validate.yml`) runs hassfest and the
+HACS action.
 
 ## Releases
 
 Every GitHub release must include `hacs.json`: since Home Assistant 2026.11
 HACS is the built-in Marketplace and needs it to install and update the
-integration.
+integration. Update `version` in `manifest.json` before each release.
 
 ## License
 
