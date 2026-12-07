@@ -4,7 +4,8 @@ from unittest.mock import patch
 
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import FlowResultType, InvalidData
+import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.multizone_heating.const import (
@@ -193,6 +194,32 @@ async def test_options_general(
     assert mock_entry.options[CONF_WEATHER] == "weather.home"
     # The update listener reloaded the entry.
     assert len(setup.mock_calls) == 1
+
+
+async def test_options_cycle_limit(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    """The cycle is capped at 120 s, below the >3 min valve closing (10.8)."""
+    await _setup(hass, mock_entry)
+
+    result = await hass.config_entries.options.async_init(mock_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "general"}
+    )
+    with pytest.raises(InvalidData):
+        await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            {CONF_VALVE_ACTUATOR: VALVE_ACTUATOR, CONF_CYCLE_SECONDS: 180},
+        )
+
+    with patch(ENTRY_SETUP, return_value=True):
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            {CONF_VALVE_ACTUATOR: VALVE_ACTUATOR, CONF_CYCLE_SECONDS: 120},
+        )
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert mock_entry.options[CONF_CYCLE_SECONDS] == 120
 
 
 async def test_options_energy_clears_optional(

@@ -13,7 +13,7 @@
         },
         "data_description": {
           "valve_actuator": "Output (switch) of the TA1 Shelly 1 Mini (.211) that turns the heat pump on. It is only read, never commanded.",
-          "cycle_seconds": "How often the control logic runs.",
+          "cycle_seconds": "How often the control logic runs (max 120 s: it must stay well below the valve closing time of about 3 minutes).",
           "min_run_minutes": "Once the heat pump starts, the zones active during the run stay forced for at least this time.",
           "engage_threshold": "Aggregation starts when a calling zone reaches its setpoint minus this value.",
           "release_threshold": "A zone forced by aggregation is released at its setpoint plus this value, after the minimum run time."
@@ -94,7 +94,7 @@
         },
         "data_description": {
           "valve_actuator": "Output (switch) of the TA1 Shelly 1 Mini (.211) that turns the heat pump on. It is only read, never commanded.",
-          "cycle_seconds": "How often the control logic runs.",
+          "cycle_seconds": "How often the control logic runs (max 120 s: it must stay well below the valve closing time of about 3 minutes).",
           "min_run_minutes": "Once the heat pump starts, the zones active during the run stay forced for at least this time.",
           "engage_threshold": "Aggregation starts when a calling zone reaches its setpoint minus this value.",
           "release_threshold": "A zone forced by aggregation is released at its setpoint plus this value, after the minimum run time."

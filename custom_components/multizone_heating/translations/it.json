@@ -13,7 +13,7 @@
         },
         "data_description": {
           "valve_actuator": "Uscita (switch) dello Shelly 1 Mini del TA1 (.211) che accende la pompa di calore. Viene solo letta, mai comandata.",
-          "cycle_seconds": "Ogni quanto viene eseguita la logica di controllo.",
+          "cycle_seconds": "Ogni quanto viene eseguita la logica di controllo (max 120 s: deve restare ben sotto il tempo di chiusura delle valvole, circa 3 minuti).",
           "min_run_minutes": "Dopo l'accensione della pompa di calore, le zone attive restano forzate almeno per questo tempo.",
           "engage_threshold": "L'aggregazione parte quando una zona in chiamata raggiunge il setpoint meno questo valore.",
           "release_threshold": "Una zona forzata per aggregazione viene rilasciata al setpoint più questo valore, trascorso il tempo minimo."
@@ -94,7 +94,7 @@
         },
         "data_description": {
           "valve_actuator": "Uscita (switch) dello Shelly 1 Mini del TA1 (.211) che accende la pompa di calore. Viene solo letta, mai comandata.",
-          "cycle_seconds": "Ogni quanto viene eseguita la logica di controllo.",
+          "cycle_seconds": "Ogni quanto viene eseguita la logica di controllo (max 120 s: deve restare ben sotto il tempo di chiusura delle valvole, circa 3 minuti).",
           "min_run_minutes": "Dopo l'accensione della pompa di calore, le zone attive restano forzate almeno per questo tempo.",
           "engage_threshold": "L'aggregazione parte quando una zona in chiamata raggiunge il setpoint meno questo valore.",
           "release_threshold": "Una zona forzata per aggregazione viene rilasciata al setpoint più questo valore, trascorso il tempo minimo."

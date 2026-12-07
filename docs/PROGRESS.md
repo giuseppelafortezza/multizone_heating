@@ -3,8 +3,8 @@
 | Fase | Contenuto | Stato |
 |---|---|---|
 | 0 | Scheletro repo, REQUIREMENTS, PROGRESS, `.clinerules`, manifest, hacs.json, CI | ✅ Completata (commit `1a6bbc5`) |
-| 1 | Config flow, subentries zone e mansarda, options, traduzioni | ✅ Completata — in attesa di approvazione |
-| 2 | `engine.py` + test | ⏳ Da fare |
+| 1 | Config flow, subentries zone e mansarda, options, traduzioni | ✅ Completata (commit `95da184`) |
+| 2 | `engine.py` + test | ✅ Completata — in attesa di approvazione |
 | 3 | `controller.py` | ⏳ Da fare |
 | 4 | Entità | ⏳ Da fare |
 | 5 | Boost | ⏳ Da fare |
@@ -91,4 +91,48 @@
 ### Problemi aperti
 1. Segnaposto `OWNER` (Fase 0, punto 1) ancora da sostituire prima del primo push.
 2. Test su HA 2026.10.4 invece di 2026.12: quando uscirà il plugin di test per la 2026.12, aggiornare `requirements_test.txt` e rieseguire i test.
+3. Azione HACS dopo il Marketplace (Fase 0, punto 3): da controllare al primo push.
+
+---
+
+## Fase 2 — `engine.py` (logica pura, sezione 4) + test
+
+### Fatto
+- `custom_components/multizone_heating/engine.py` (nuovo): importa solo la libreria standard e `const.py`.
+  - Funzione pura `decide(state, params, memory) -> Decisions`: non modifica gli input, restituisce la memoria aggiornata in `Decisions.memory`.
+  - Dataclass immutabili: `ZoneParams`, `EngineParams`, `ZoneState`, `AtticState`, `EngineState`, `EngineMemory` (con `as_dict()` / `from_dict()` tolleranti verso dati non validi), `Anomaly`, `Command`, `EngineEvent`, `ZoneDecision`, `BoostInfo`, `Decisions`.
+  - Enum con valori stringa stabili (futuri `translation_key` e chiavi di de-duplicazione delle notifiche): `ForceReason`, `SystemState`, `AnomalyType`, `MinRunCause`, `CheckResult`, `CommandAction`, `EventType`.
+  - Ordine del ciclo: 4.1 validazione → 4.2 tracciamento PdC (avvio, contatore giornaliero, reset allo spegnimento, anomalia tempo minimo con causa) → 4.7 punto di estensione mansarda (`attic_extension`, vuoto e documentato) → 4.5 boost (EMA con `α = 1 − exp(−Δt/τ)`, ritardi di avvio/fine, isteresi, controlli tramonto e nuvole solo a PdC spenta, isteresi per zona su `Tboost`) → 4.4 tempo minimo → 4.3 aggregazione → 4.6 composizione (comandi `turn_on` ordinati per distanza, `turn_off` per le zone non più forzate e per le uscite accese senza ragione) → 4.8 stato del sistema.
+  - Ripristino dopo un riavvio: `restore_pdc_start()` (4 casi della 4.2) e `restore_memory()`.
+- `const.py`: `VALVE_FAULT_KEYWORDS` (`GUASTO`, `ERRORE`); `RANGE_CYCLE_SECONDS` portato a **10–120 s**.
+- `strings.json`, `translations/en.json`, `translations/it.json`: descrizione del campo durata ciclo con il nuovo limite.
+- `docs/REQUIREMENTS.md`: chiarimenti 10.8–10.10 aggiunti alla sezione 10 (sezioni 1–8 invariate).
+- Test:
+  - `tests/test_engine.py` (nuovo, 57 test con i parametrizzati, senza istanza di HA): assenza di import di HA (controllo `ast`), immutabilità degli input, validazione, tracciamento PdC e cause del tempo minimo, ripristino, persistenza, aggregazione (innesco, ordine, rilascio con isteresi e tempo minimo), tempo minimo (forzatura solo dopo che R torna falso), Tmax, pulizia all'avvio, rinnovo dei comandi, boost (filtro, ritardi, isteresi, controlli tramonto/nuvole, sensore assente o non disponibile, isteresi per zona, ordine per distanza da Tboost, accensione da boost con tempo minimo), mansarda, priorità dello stato.
+  - `tests/test_config_flow.py`: nuovo test sul limite del ciclo (180 s rifiutato, 120 s accettato).
+
+### Verifiche
+- `.venv/bin/ruff check .` → pulito; `.venv/bin/ruff format --check .` → pulito.
+- `.venv/bin/pytest` → **75 passed**.
+
+### Decisioni prese
+- **10.8**: forzatura per tempo minimo solo quando `R_z` è falso (valvole > 3 min a chiudersi); ciclo massimo 120 s.
+- **10.9**: anomalie bloccanti = Attuatore valvole non disponibile, Text 200 in guasto, tutte le zone escluse.
+- **10.10**: si persistono avvio PdC, zone attive nell'accensione, mansarda nell'accensione, stato e zone dell'aggregazione. Filtro e timer del boost ripartono da zero dopo un riavvio.
+- **Boost**: tutta la logica pura è nel motore; la Fase 5 si occuperà della lettura degli ingressi (sensore di rete con conversione W/kW e segno, `sun.sun`, `weather.get_forecasts`).
+- **Sensore di rete non disponibile**: EMA congelata, timer di avvio azzerato; per la fine del boost conta come "sotto soglia" (una breve interruzione non lo ferma, una più lunga del ritardo di fine sì).
+- **Attuatore valvole non disponibile**: si usa l'ultimo stato noto, il tracciamento dell'accensione resta congelato.
+- **Dato tramonto o nuvole mancante**: controllo ignorato, esito `NO_DATA` da loggare nel controller.
+- **Anomalia Tmax** sempre quando `T ≥ Tmax`, anche se la zona non sarebbe forzata.
+- **Stato `TEMPO_MINIMO`** solo se almeno una zona è forzata per tempo minimo (altrimenti `RICHIESTA`).
+- **Comandi calcolati anche con controllo disattivo**: il controller (Fase 3) decide se eseguirli o solo loggarli ("avrei fatto").
+- **Distanza per l'ordinamento**: per le zone in boost si usa il massimo tra `SP − T` e `Tboost − T`.
+
+### Cosa resta
+- Fase 3: `controller.py` (loop, lettura degli stati, costruzione di `EngineState`, attuazione, persistenza con `helpers.storage.Store`, ripristino con `restore_memory`).
+- Anomalia "zona forzata che non si scalda" (sez. 7): richiede il tempo morto stimato → Fasi 6/7.
+
+### Problemi aperti
+1. Segnaposto `OWNER` (Fase 0, punto 1) ancora da sostituire prima del primo push.
+2. Test su HA 2026.10.4 invece di 2026.12 (Fase 1, punto 2).
 3. Azione HACS dopo il Marketplace (Fase 0, punto 3): da controllare al primo push.

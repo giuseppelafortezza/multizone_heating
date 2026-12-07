@@ -86,14 +86,17 @@ ESTIMATOR_RISE_CONFIRM_CYCLES: Final = 3
 ESTIMATOR_MIN_SLOPE_MINUTES: Final = 15
 ESTIMATOR_HISTORY_DAYS: Final = 7
 
-# Anomalies (REQUIREMENTS section 7)
+# Anomalies (REQUIREMENTS sections 4.1, 7)
 DEFAULT_NO_HEAT_TIMEOUT_MINUTES: Final = 60
+# Text 200 valve status written by TA1: these keywords mean a fault
+VALVE_FAULT_KEYWORDS: Final = ("GUASTO", "ERRORE")
 
 # Notifications (REQUIREMENTS section 6)
 DEFAULT_NOTIFY_REPEAT_MINUTES: Final = 30
 
 # Input ranges for the UI (min, max, step)
-RANGE_CYCLE_SECONDS: Final = (10, 600, 1)
+# Max 120 s: well below the >3 min valve closing time (REQUIREMENTS 10.8)
+RANGE_CYCLE_SECONDS: Final = (10, 120, 1)
 RANGE_MIN_RUN_MINUTES: Final = (0, 240, 1)
 RANGE_THRESHOLD: Final = (0.0, 2.0, 0.1)  # engage / release, °C
 RANGE_HEAT_PUMP_POWER: Final = (0.1, 20.0, 0.01)  # kW
