@@ -5,11 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
 from .const import LOGGER
 from .controller import MultizoneHeatingController
 from .storage import MultizoneHeatingStore
+
+PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
 
 
 @dataclass
@@ -33,6 +36,7 @@ async def async_setup_entry(
     # all fire the update listeners. Therefore the flows must not use
     # OptionsFlowWithReload or async_update_reload_and_abort.
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # The cycle starts once Home Assistant has started; the coordinator stops
     # it on unload (async_shutdown is registered with entry.async_on_unload).
     controller.async_start()
@@ -43,7 +47,7 @@ async def async_unload_entry(
     hass: HomeAssistant, entry: MultizoneHeatingConfigEntry
 ) -> bool:
     """Unload a config entry (the 1 Mini outputs are left as they are)."""
-    return True
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
 async def async_remove_entry(

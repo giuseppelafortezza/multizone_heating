@@ -1,0 +1,90 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "boost_active": {
+        "default": "mdi:solar-power-variant-outline",
+        "state": {
+          "on": "mdi:solar-power"
+        }
+      },
+      "natural_demand": {
+        "default": "mdi:thermostat",
+        "state": {
+          "on": "mdi:fire"
+        }
+      },
+      "forced": {
+        "default": "mdi:radiator-off",
+        "state": {
+          "on": "mdi:radiator"
+        }
+      }
+    },
+    "sensor": {
+      "system_state": {
+        "default": "mdi:heat-pump",
+        "state": {
+          "error": "mdi:alert-circle",
+          "boost": "mdi:solar-power",
+          "min_run": "mdi:timer-sand",
+          "aggregation": "mdi:call-merge",
+          "demand": "mdi:fire",
+          "off": "mdi:power-off"
+        }
+      },
+      "filtered_surplus": {
+        "default": "mdi:solar-power-variant"
+      },
+      "heat_pump_starts_today": {
+        "default": "mdi:counter"
+      },
+      "min_run_remaining": {
+        "default": "mdi:timer-sand"
+      },
+      "force_reason": {
+        "default": "mdi:link-variant",
+        "state": {
+          "none": "mdi:minus-circle-outline",
+          "aggregation": "mdi:call-merge",
+          "min_run": "mdi:timer-sand",
+          "boost": "mdi:solar-power"
+        }
+      },
+      "setpoint_distance": {
+        "default": "mdi:thermometer-lines"
+      }
+    },
+    "switch": {
+      "control_active": {
+        "default": "mdi:robot-off",
+        "state": {
+          "on": "mdi:robot"
+        }
+      },
+      "notifications": {
+        "default": "mdi:bell-off",
+        "state": {
+          "on": "mdi:bell"
+        }
+      },
+      "notify_boost": {
+        "default": "mdi:bell-off-outline",
+        "state": {
+          "on": "mdi:bell-ring"
+        }
+      },
+      "notify_anomalies": {
+        "default": "mdi:bell-off-outline",
+        "state": {
+          "on": "mdi:bell-alert"
+        }
+      },
+      "notify_system_state": {
+        "default": "mdi:bell-off-outline",
+        "state": {
+          "on": "mdi:bell-badge"
+        }
+      }
+    }
+  }
+}

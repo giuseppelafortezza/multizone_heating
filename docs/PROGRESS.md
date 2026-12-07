@@ -5,8 +5,8 @@
 | 0 | Scheletro repo, REQUIREMENTS, PROGRESS, `.clinerules`, manifest, hacs.json, CI | ✅ Completata (commit `1a6bbc5`) |
 | 1 | Config flow, subentries zone e mansarda, options, traduzioni | ✅ Completata (commit `95da184`) |
 | 2 | `engine.py` + test | ✅ Completata (commit `23befc8`) |
-| 3 | `controller.py` | ✅ Completata — in attesa di approvazione |
-| 4 | Entità | ⏳ Da fare |
+| 3 | `controller.py` | ✅ Completata (commit `67c6385`) |
+| 4 | Entità | ✅ Completata — in attesa di approvazione |
 | 5 | Boost | ⏳ Da fare |
 | 6 | `estimator.py` + storage + diagnostica + test | ⏳ Da fare |
 | 7 | Notifiche e log | ⏳ Da fare |
@@ -179,3 +179,56 @@
 2. Test su HA 2026.10.4 invece di 2026.12 (Fase 1, punto 2). Con il plugin per la 2026.12 verificare anche il tipo restituito da `async_setup_entry` / `async_unload_entry` (nel core da ottobre 2026 restituiscono `None`).
 3. Azione HACS dopo il Marketplace (Fase 0, punto 3): da controllare al primo push.
 4. **Attuatore valvole non disponibile all'avvio**: il motore usa l'ultimo stato noto, che subito dopo un riavvio non c'è e quindi vale "spenta". Se in quel momento un'uscita è accesa, il motore la spegne; le zone vengono riforzate al primo ciclo con l'Attuatore disponibile. Il caso è limitato dall'avvio dopo `async_at_started`; da valutare in Fase 8 se serve sospendere i comandi finché l'Attuatore non è disponibile.
+
+---
+
+## Fase 4 — Entità
+
+### Fatto
+- `controller.py`:
+  - `coordinator.data` è ora `CycleData(state: EngineState, decisions: Decisions)`: le entità leggono anche gli ingressi del ciclo (richiesta naturale `R_z`) senza modificare `engine.py`.
+  - `ControllerConfig.grid_sensor` (None se il sensore di rete non è configurato).
+  - Interruttori delle notifiche: `switch_on(key)` e `async_set_switch(key, on)`, salvati subito nello `Store` e notificati alle entità.
+  - `_schedule_refresh` sovrascritto: nessun ciclo prima dell'avvio di HA, anche se le entità si iscrivono al coordinator durante l'avvio (senza questo il primo ciclo poteva partire dopo `update_interval` con le entità Shelly/Tuya non ancora caricate).
+- `storage.py`: nuova sezione `"switches"` (`notifications`, `notify_boost`, `notify_anomalies`, `notify_system_state`); `parse_switches()` usa i default (tutti accesi) per valori mancanti o non validi.
+- `entity.py` (nuovo): `MultizoneHeatingEntity` (`CoordinatorEntity`, `has_entity_name`, disponibile solo dopo il primo ciclo) e `MultizoneHeatingZoneEntity`.
+  - Device "Multizone Heating" (`DeviceEntryType.SERVICE`, identificativo = `entry_id`) per le entità globali, unique_id `{entry_id}_{key}`.
+  - Un device per zona (nome = titolo del subentry, identificativo = `subentry_id`), unique_id `{subentry_id}_{key}`; entità aggiunte con `config_subentry_id`, quindi device ed entità sono legati al subentry e spariscono quando la zona viene rimossa.
+- `sensor.py` (nuovo):
+  - Globali: `system_state` (ENUM, attributi `control_active`, `forced_zones` {nome zona: [ragioni]}, `min_run_remaining` in minuti), `filtered_surplus` (kW, solo con sensore di rete), `heat_pump_starts_today` (`TOTAL_INCREASING`), `min_run_remaining` (`DURATION`, min).
+  - Per zona: `force_reason` (ENUM a 8 stati: `none` + combinazioni delle ragioni base in ordine fisso `aggregation`, `min_run`, `boost`, uniti da `_`; attributo `reasons`), `setpoint_distance` (`D_z`, °C).
+  - `reason_state()` costruisce lo stato; `REASON_STATES` sono le opzioni dell'ENUM.
+- `binary_sensor.py` (nuovo): `boost_active` (globale, solo con sensore di rete), `natural_demand` e `forced` per zona. `natural_demand` è non disponibile quando l'ingresso del 1 Mini non è leggibile.
+- `switch.py` (nuovo): 5 switch `EntityCategory.CONFIG` (Controllo attivo, Notifiche, Notifiche boost, Notifiche anomalie, Notifiche stato sistema), sempre disponibili, stato letto e scritto sul controller.
+- `__init__.py`: `PLATFORMS = [BINARY_SENSOR, SENSOR, SWITCH]`, `async_forward_entry_setups` / `async_unload_platforms`.
+- `icons.json` (nuovo): icone `default` e per stato (stato sistema, ragione forzatura, binary sensor, switch on/off).
+- `strings.json`, `translations/en.json`, `translations/it.json`: sezione `entity` con nomi, stati ENUM e binari, nomi degli attributi.
+- Test:
+  - `tests/test_entities.py` (nuovo, 10 test): stati della ragione (8, tradotti); creazione con e senza mansarda (la mansarda non crea entità); device di zona legato al subentry e device globale di tipo servizio; entità del boost solo con sensore di rete; rimozione di una zona (device ed entità eliminati); stati che seguono il ciclo (forzata, ragione, distanza, stato sistema con attributi, tempo minimo residuo, accensioni, richiesta naturale non disponibile); nessun ciclo prima dell'avvio di HA; switch Controllo attivo (comanda il controller, persistito, sopravvive al ricaricamento); switch notifiche (default accesi, persistiti); valori salvati non validi → default.
+  - `tests/test_controller.py`: adeguato a `CycleData`; le piattaforme sono disattivate nei test del controller (lo `switch` reale sostituirebbe i mock di `switch.turn_on/turn_off`).
+
+### Verifiche
+- `.venv/bin/ruff check .` → pulito; `.venv/bin/ruff format --check .` → pulito.
+- `.venv/bin/pytest` → **90 passed**; nessun warning di HA su traduzioni, opzioni ENUM o unità nei log dei test.
+- API verificate nel codice di HA 2026.10.4 installato: `async_add_entities(..., config_subentry_id=)`, collegamento automatico del device al subentry, `state`/`state_attributes` in `strings.json` e `icons.json`, `SensorDeviceClass.TEMPERATURE_DELTA`. `async_get_device` e `DeviceEntry.config_entries_subentries` sono deprecati (un device appartiene a un solo config entry): i test usano `async_get_device_by_identifier` e `config_entry_id`/`config_subentry_id`.
+
+### Decisioni prese
+- **Ragione forzatura**: ENUM con le combinazioni delle ragioni base (risposta 1 dell'utente).
+- **Entità del boost** solo con il sensore di rete configurato (risposta 2).
+- **Switch notifiche accesi** alla prima installazione; Controllo attivo resta spento (risposta 3).
+- **Stato degli switch nello `Store`** (non `RestoreEntity`): salvato subito e letto dalle notifiche (Fase 7) direttamente dal controller.
+- **Distanza dal setpoint** con `SensorDeviceClass.TEMPERATURE_DELTA` (scoperta in fase di verifica: è la device class per le differenze di temperatura, non `temperature`).
+- **Entità del ciclo non disponibili prima del primo ciclo**; gli switch sono sempre disponibili.
+- Nessun `via_device` (deprecato); device globale e device di zona sono indipendenti.
+
+### Cosa resta
+- Fase 5: boost (lettura del sensore di rete con conversione W/kW e segno, `sun.sun`, `weather.get_forecasts`, `boost_enabled` in `build_config`). Fino ad allora "Surplus filtrato" è `unknown` e "Boost attivo" è `off`.
+- Fase 6: diagnostiche di stima (zone e AirLeaf della mansarda) con `EntityCategory.DIAGNOSTIC`.
+- Fase 7: le notifiche leggono `controller.switch_on(...)`.
+
+### Problemi aperti
+1. Segnaposto `OWNER` (Fase 0, punto 1) ancora da sostituire prima del primo push.
+2. Test su HA 2026.10.4 invece di 2026.12 (Fase 1, punto 2).
+3. Azione HACS dopo il Marketplace (Fase 0, punto 3): da controllare al primo push.
+4. Attuatore valvole non disponibile all'avvio (Fase 3, punto 4): da valutare in Fase 8.
+5. **hassfest** (schema di `icons.json` e `strings.json`) è eseguibile solo in CI: controllare l'esito al primo push.

@@ -1,7 +1,9 @@
 """Tests for the controller (Phase 3): reading, actuation, persistence."""
 
+from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
+from unittest.mock import patch
 
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -20,6 +22,13 @@ from custom_components.multizone_heating.engine import ForceReason, SystemState
 from custom_components.multizone_heating.storage import storage_key
 
 from .conftest import BASE_OPTIONS, VALVE_ACTUATOR, zone_input
+
+
+@pytest.fixture(autouse=True)
+def no_platforms() -> Iterator[None]:
+    """Test the controller alone: the switch platform would replace the mocks."""
+    with patch("custom_components.multizone_heating.PLATFORMS", []):
+        yield
 
 
 @pytest.fixture
@@ -87,13 +96,18 @@ def store(
     *,
     control_active: bool,
     engine: dict[str, Any] | None = None,
+    switches: dict[str, Any] | None = None,
 ) -> None:
     key = storage_key(entry.entry_id)
     hass_storage[key] = {
         "version": 1,
         "minor_version": 1,
         "key": key,
-        "data": {"engine": engine or {}, "control_active": control_active},
+        "data": {
+            "engine": engine or {},
+            "control_active": control_active,
+            **({"switches": switches} if switches is not None else {}),
+        },
     }
 
 
@@ -131,7 +145,7 @@ async def test_inactive_then_active_forces_and_renews(
     # First installation: control inactive, decisions computed but not sent
     assert controller.control_active is False
     assert controller.data is not None
-    assert controller.data.forced_zones == {
+    assert controller.data.decisions.forced_zones == {
         zone_id(entry, 2): (ForceReason.AGGREGATION,)
     }
     assert turn_on == [] and turn_off == []
@@ -144,7 +158,7 @@ async def test_inactive_then_active_forces_and_renews(
     await controller.async_refresh()
     assert outputs(turn_on) == ["switch.zone_2_output"] * 2  # Auto OFF renewal
     assert turn_off == []
-    assert controller.data.system_state is SystemState.AGGREGATION
+    assert controller.data.decisions.system_state is SystemState.AGGREGATION
 
     await controller.async_set_control_active(False)
     await controller.async_refresh()
@@ -197,7 +211,7 @@ async def test_restart_during_min_run_resumes_saved_start(
 
     controller = await setup(hass, entry)
 
-    decisions = controller.data
+    decisions = controller.data.decisions
     assert decisions.min_run_active is True
     assert timedelta(minutes=49) < decisions.min_run_remaining <= timedelta(minutes=50)
     assert decisions.starts_today == 1
@@ -229,7 +243,7 @@ async def test_restart_with_heat_pump_off_resets_saved_start(
 
     controller = await setup(hass, entry)
 
-    assert controller.data.min_run_active is False
+    assert controller.data.decisions.min_run_active is False
     assert turn_on == []
     engine = stored(hass_storage, entry)["engine"]
     assert engine["pdc_started"] is None
@@ -256,12 +270,12 @@ async def test_restore_postponed_while_actuator_unavailable(
 
     controller = await setup(hass, entry)
 
-    assert controller.data.system_state is SystemState.ERROR
+    assert controller.data.decisions.system_state is SystemState.ERROR
     assert stored(hass_storage, entry)["engine"] == engine  # not overwritten
 
     hass.states.async_set(VALVE_ACTUATOR, STATE_ON)
     await controller.async_refresh()
 
-    assert controller.data.min_run_active is True
+    assert controller.data.decisions.min_run_active is True
     assert outputs(turn_on) == ["switch.zone_1_output"]
     assert stored(hass_storage, entry)["engine"]["pdc_started"] == started.isoformat()

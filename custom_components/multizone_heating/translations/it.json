@@ -266,5 +266,97 @@
         "attic_already_configured": "La mansarda è già configurata. Usa Riconfigura per modificarla."
       }
     }
+  },
+  "entity": {
+    "binary_sensor": {
+      "boost_active": {
+        "name": "Boost attivo"
+      },
+      "natural_demand": {
+        "name": "Richiesta naturale",
+        "state": {
+          "off": "Nessuna richiesta",
+          "on": "In richiesta"
+        }
+      },
+      "forced": {
+        "name": "Forzata",
+        "state": {
+          "off": "Non forzata",
+          "on": "Forzata"
+        }
+      }
+    },
+    "sensor": {
+      "system_state": {
+        "name": "Stato sistema",
+        "state": {
+          "error": "Errore",
+          "boost": "Boost",
+          "min_run": "Tempo minimo",
+          "aggregation": "Aggregazione",
+          "demand": "Richiesta",
+          "off": "Spento"
+        },
+        "state_attributes": {
+          "control_active": {
+            "name": "Controllo attivo"
+          },
+          "forced_zones": {
+            "name": "Zone forzate"
+          },
+          "min_run_remaining": {
+            "name": "Tempo minimo residuo (min)"
+          }
+        }
+      },
+      "filtered_surplus": {
+        "name": "Surplus filtrato"
+      },
+      "heat_pump_starts_today": {
+        "name": "Accensioni PdC oggi"
+      },
+      "min_run_remaining": {
+        "name": "Tempo minimo residuo"
+      },
+      "force_reason": {
+        "name": "Ragione forzatura",
+        "state": {
+          "none": "Nessuna",
+          "aggregation": "Aggregazione",
+          "min_run": "Tempo minimo",
+          "boost": "Boost",
+          "aggregation_min_run": "Aggregazione + tempo minimo",
+          "aggregation_boost": "Aggregazione + boost",
+          "min_run_boost": "Tempo minimo + boost",
+          "aggregation_min_run_boost": "Aggregazione + tempo minimo + boost"
+        },
+        "state_attributes": {
+          "reasons": {
+            "name": "Ragioni"
+          }
+        }
+      },
+      "setpoint_distance": {
+        "name": "Distanza dal setpoint"
+      }
+    },
+    "switch": {
+      "control_active": {
+        "name": "Controllo attivo"
+      },
+      "notifications": {
+        "name": "Notifiche"
+      },
+      "notify_boost": {
+        "name": "Notifiche boost"
+      },
+      "notify_anomalies": {
+        "name": "Notifiche anomalie"
+      },
+      "notify_system_state": {
+        "name": "Notifiche stato sistema"
+      }
+    }
   }
 }

@@ -1,0 +1,414 @@
+"""Tests for the entities (Phase 4)."""
+
+from datetime import timedelta
+from itertools import combinations
+import json
+from pathlib import Path
+from typing import Any
+
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import CoreState, HomeAssistant
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.util import dt as dt_util
+import pytest
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
+
+from custom_components.multizone_heating.const import (
+    CONF_GRID_SENSOR,
+    DOMAIN,
+    SUBENTRY_ZONE,
+)
+from custom_components.multizone_heating.engine import ForceReason
+from custom_components.multizone_heating.sensor import REASON_STATES, reason_state
+from custom_components.multizone_heating.storage import storage_key
+
+from .conftest import BASE_OPTIONS, VALVE_ACTUATOR, zone_input
+from .test_controller import set_zone, store, stored, zone_id
+
+COMPONENT_DIR = Path(__file__).parent.parent / "custom_components" / DOMAIN
+
+GLOBAL_KEYS = {
+    ("sensor", "system_state"),
+    ("sensor", "heat_pump_starts_today"),
+    ("sensor", "min_run_remaining"),
+    ("switch", "control_active"),
+    ("switch", "notifications"),
+    ("switch", "notify_boost"),
+    ("switch", "notify_anomalies"),
+    ("switch", "notify_system_state"),
+}
+BOOST_KEYS = {("sensor", "filtered_surplus"), ("binary_sensor", "boost_active")}
+ZONE_KEYS = {
+    ("sensor", "force_reason"),
+    ("sensor", "setpoint_distance"),
+    ("binary_sensor", "natural_demand"),
+    ("binary_sensor", "forced"),
+}
+NOTIFY_SWITCHES = ("notifications", "notify_boost", "notify_anomalies")
+
+
+def make_entry(**options: Any) -> MockConfigEntry:
+    """Main entry with two zones."""
+    return MockConfigEntry(
+        domain=DOMAIN,
+        title="Multizone Heating",
+        data={},
+        options={**BASE_OPTIONS, **options},
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_ZONE,
+                "title": f"Zone {index}",
+                "data": zone_input(index),
+                "unique_id": f"climate.zone_{index}",
+            }
+            for index in (1, 2)
+        ],
+    )
+
+
+@pytest.fixture
+def entry() -> MockConfigEntry:
+    return make_entry()
+
+
+async def setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    if entry.entry_id not in hass.config_entries.async_entry_ids():
+        entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+def entity_id(hass: HomeAssistant, platform: str, unique_id: str) -> str:
+    result = er.async_get(hass).async_get_entity_id(platform, DOMAIN, unique_id)
+    assert result is not None, unique_id
+    return result
+
+
+def global_id(hass: HomeAssistant, entry: MockConfigEntry, platform: str, key: str):
+    return entity_id(hass, platform, f"{entry.entry_id}_{key}")
+
+
+def zone_entity(
+    hass: HomeAssistant, entry: MockConfigEntry, index: int, platform: str, key: str
+) -> str:
+    return entity_id(hass, platform, f"{zone_id(entry, index)}_{key}")
+
+
+def state(hass: HomeAssistant, entity: str) -> Any:
+    result = hass.states.get(entity)
+    assert result is not None, entity
+    return result
+
+
+def registered(hass: HomeAssistant, entry: MockConfigEntry) -> list[er.RegistryEntry]:
+    return er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+
+
+# ---------------------------------------------------------------------------
+# Forcing reason states
+# ---------------------------------------------------------------------------
+
+
+def test_reason_state_combines_base_reasons_in_fixed_order() -> None:
+    """Every set of reasons maps to one of the 8 states, in a fixed order."""
+    assert reason_state(()) == "none"
+    assert reason_state((ForceReason.BOOST, ForceReason.AGGREGATION)) == (
+        "aggregation_boost"
+    )
+    assert reason_state(list(ForceReason)[::-1]) == "aggregation_min_run_boost"
+    states = {
+        reason_state(combo)
+        for size in range(len(ForceReason) + 1)
+        for combo in combinations(ForceReason, size)
+    }
+    assert states == set(REASON_STATES)
+    assert len(REASON_STATES) == 8
+
+    # Every state is translated and has an icon (combinations use the default)
+    strings = json.loads((COMPONENT_DIR / "strings.json").read_text())
+    translated = strings["entity"]["sensor"]["force_reason"]["state"]
+    assert set(translated) == set(REASON_STATES)
+    icons = json.loads((COMPONENT_DIR / "icons.json").read_text())
+    assert set(icons["entity"]["sensor"]["force_reason"]["state"]) <= set(REASON_STATES)
+
+
+# ---------------------------------------------------------------------------
+# Creation, unique ids, devices
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("fixture", ["mock_entry", "mock_entry_with_attic"])
+async def test_entities_created_with_and_without_attic(
+    hass: HomeAssistant, request: pytest.FixtureRequest, fixture: str
+) -> None:
+    """Global and zone entities; the attic adds none; no grid sensor, no boost."""
+    entry: MockConfigEntry = request.getfixturevalue(fixture)
+    await setup(hass, entry)
+
+    zone = next(
+        sid for sid, sub in entry.subentries.items() if sub.subentry_type == "zone"
+    )
+    entries = registered(hass, entry)
+    keys = {
+        (e.domain, e.unique_id.removeprefix(f"{entry.entry_id}_"))
+        for e in entries
+        if e.config_subentry_id is None
+    }
+    zone_keys = {
+        (e.domain, e.unique_id.removeprefix(f"{zone}_"))
+        for e in entries
+        if e.config_subentry_id == zone
+    }
+    assert keys == GLOBAL_KEYS
+    assert zone_keys == ZONE_KEYS
+    assert len(entries) == len(GLOBAL_KEYS) + len(ZONE_KEYS)
+
+    # Zone device linked to the subentry, global service device to the entry
+    devices = dr.async_get(hass)
+    zone_device = devices.async_get_device_by_identifier((DOMAIN, zone), entry.entry_id)
+    assert zone_device is not None
+    assert zone_device.name == "Zone 1"
+    assert zone_device.config_entry_id == entry.entry_id
+    assert zone_device.config_subentry_id == zone
+    main_device = devices.async_get_device_by_identifier(
+        (DOMAIN, entry.entry_id), entry.entry_id
+    )
+    assert main_device is not None
+    assert main_device.config_subentry_id is None
+    assert main_device.entry_type is dr.DeviceEntryType.SERVICE
+
+    # Configuration category for the switches
+    for e in entries:
+        if e.domain == "switch":
+            assert e.entity_category is er.EntityCategory.CONFIG
+
+
+async def test_boost_entities_only_with_grid_sensor(hass: HomeAssistant) -> None:
+    """Filtered surplus and boost active exist only with a grid sensor (10.2)."""
+    entry = make_entry(**{CONF_GRID_SENSOR: "sensor.grid_power"})
+    hass.states.async_set(VALVE_ACTUATOR, STATE_OFF)
+    set_zone(hass, 1)
+    set_zone(hass, 2)
+    await setup(hass, entry)
+
+    keys = {
+        (e.domain, e.unique_id.removeprefix(f"{entry.entry_id}_"))
+        for e in registered(hass, entry)
+        if e.config_subentry_id is None
+    }
+    assert keys == GLOBAL_KEYS | BOOST_KEYS
+    # Boost logic arrives in phase 5: no surplus yet, boost off
+    surplus = state(hass, global_id(hass, entry, "sensor", "filtered_surplus"))
+    assert surplus.state == STATE_UNKNOWN
+    assert surplus.attributes["unit_of_measurement"] == "kW"
+    boost = global_id(hass, entry, "binary_sensor", "boost_active")
+    assert state(hass, boost).state == STATE_OFF
+
+
+async def test_removing_zone_removes_its_device_and_entities(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    """Entities and device of a zone belong to its subentry."""
+    hass.states.async_set(VALVE_ACTUATOR, STATE_OFF)
+    set_zone(hass, 1)
+    set_zone(hass, 2)
+    await setup(hass, entry)
+    zone2 = zone_id(entry, 2)
+
+    assert hass.config_entries.async_remove_subentry(entry, zone2)
+    await hass.async_block_till_done()
+
+    devices = dr.async_get(hass)
+    assert (
+        devices.async_get_device_by_identifier((DOMAIN, zone2), entry.entry_id) is None
+    )
+    assert not [e for e in registered(hass, entry) if e.config_subentry_id == zone2]
+    assert [e for e in registered(hass, entry) if e.config_subentry_id is not None]
+
+
+# ---------------------------------------------------------------------------
+# States
+# ---------------------------------------------------------------------------
+
+
+async def test_states_follow_the_cycle(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    """Zone and global entities reflect the decisions of the last cycle."""
+    hass.states.async_set(VALVE_ACTUATOR, STATE_ON)
+    set_zone(hass, 1, t=20.9, sp=21.0, request=True)  # engages aggregation
+    set_zone(hass, 2, t=19.0, sp=21.0)
+    await setup(hass, entry)
+
+    # Zone 1 calls, zone 2 is forced by aggregation
+    demand1 = zone_entity(hass, entry, 1, "binary_sensor", "natural_demand")
+    demand2 = zone_entity(hass, entry, 2, "binary_sensor", "natural_demand")
+    forced1 = zone_entity(hass, entry, 1, "binary_sensor", "forced")
+    forced2 = zone_entity(hass, entry, 2, "binary_sensor", "forced")
+    reason2 = zone_entity(hass, entry, 2, "sensor", "force_reason")
+    reason1 = zone_entity(hass, entry, 1, "sensor", "force_reason")
+    distance2 = zone_entity(hass, entry, 2, "sensor", "setpoint_distance")
+    assert state(hass, demand1).state == STATE_ON
+    assert state(hass, demand2).state == STATE_OFF
+    assert state(hass, forced1).state == STATE_OFF
+    assert state(hass, forced2).state == STATE_ON
+    assert state(hass, reason1).state == "none"
+    assert state(hass, reason1).attributes["reasons"] == []
+    assert state(hass, reason2).state == "aggregation"
+    assert state(hass, reason2).attributes["reasons"] == ["aggregation"]
+    assert float(state(hass, distance2).state) == pytest.approx(2.0)
+    assert state(hass, distance2).attributes["unit_of_measurement"] == "°C"
+
+    system = state(hass, global_id(hass, entry, "sensor", "system_state"))
+    assert system.state == "aggregation"
+    assert system.attributes["control_active"] is False
+    assert system.attributes["forced_zones"] == {"Zone 2": ["aggregation"]}
+    # Heat pump already on at startup: minimum run from last_changed (~60 min)
+    assert 59 <= system.attributes["min_run_remaining"] <= 60
+    remaining = state(hass, global_id(hass, entry, "sensor", "min_run_remaining"))
+    assert 59 <= float(remaining.state) <= 60
+    starts = state(hass, global_id(hass, entry, "sensor", "heat_pump_starts_today"))
+    assert starts.state == "0"
+
+    # Input of zone 1 unavailable: its natural demand becomes unavailable
+    hass.states.async_set("binary_sensor.zone_1_input", STATE_UNAVAILABLE)
+    await entry.runtime_data.controller.async_refresh()
+    await hass.async_block_till_done()
+    assert state(hass, demand1).state == STATE_UNAVAILABLE
+    assert state(hass, forced1).state == STATE_OFF
+
+    # Heat pump stops: no forcing, system off
+    hass.states.async_set("binary_sensor.zone_1_input", STATE_OFF)
+    hass.states.async_set(VALVE_ACTUATOR, STATE_OFF)
+    await entry.runtime_data.controller.async_refresh()
+    await hass.async_block_till_done()
+    assert state(hass, forced2).state == STATE_OFF
+    assert state(hass, reason2).state == "none"
+    system = state(hass, global_id(hass, entry, "sensor", "system_state"))
+    assert system.state == "off"
+    assert system.attributes["forced_zones"] == {}
+    assert float(state(hass, remaining.entity_id).state) == 0
+
+
+async def test_no_cycle_before_home_assistant_started(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    """Entities subscribing during startup do not start the cycle early."""
+    hass.set_state(CoreState.not_running)
+    hass.states.async_set(VALVE_ACTUATOR, STATE_OFF)
+    set_zone(hass, 1)
+    set_zone(hass, 2)
+    await setup(hass, entry)
+    system = global_id(hass, entry, "sensor", "system_state")
+    switch = global_id(hass, entry, "switch", "control_active")
+
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=5))
+    await hass.async_block_till_done()
+    assert entry.runtime_data.controller.data is None
+    assert state(hass, system).state == STATE_UNAVAILABLE
+    assert state(hass, switch).state == STATE_OFF  # switches always available
+
+    await hass.async_start()
+    await hass.async_block_till_done()
+    assert entry.runtime_data.controller.data is not None
+    assert state(hass, system).state == "off"
+
+
+# ---------------------------------------------------------------------------
+# Switches
+# ---------------------------------------------------------------------------
+
+
+async def test_control_active_switch_commands_controller_and_survives_reload(
+    hass: HomeAssistant, hass_storage: dict[str, Any], entry: MockConfigEntry
+) -> None:
+    """The "Control active" switch drives the controller and is persisted."""
+    hass.states.async_set(VALVE_ACTUATOR, STATE_OFF)
+    set_zone(hass, 1)
+    set_zone(hass, 2)
+    await setup(hass, entry)
+    switch = global_id(hass, entry, "switch", "control_active")
+    system = global_id(hass, entry, "sensor", "system_state")
+
+    # First installation: off
+    assert state(hass, switch).state == STATE_OFF
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": switch}, blocking=True
+    )
+    await hass.async_block_till_done()
+
+    assert entry.runtime_data.controller.control_active is True
+    assert state(hass, switch).state == STATE_ON
+    assert state(hass, system).attributes["control_active"] is True
+    assert stored(hass_storage, entry)["control_active"] is True
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.controller.control_active is True
+    assert state(hass, switch).state == STATE_ON
+
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": switch}, blocking=True
+    )
+    assert entry.runtime_data.controller.control_active is False
+    assert stored(hass_storage, entry)["control_active"] is False
+
+
+async def test_notification_switches_default_on_and_persisted(
+    hass: HomeAssistant, hass_storage: dict[str, Any], entry: MockConfigEntry
+) -> None:
+    """Notification switches start on and keep their state across a reload."""
+    hass.states.async_set(VALVE_ACTUATOR, STATE_OFF)
+    set_zone(hass, 1)
+    set_zone(hass, 2)
+    await setup(hass, entry)
+    controller = entry.runtime_data.controller
+
+    for key in (*NOTIFY_SWITCHES, "notify_system_state"):
+        assert state(hass, global_id(hass, entry, "switch", key)).state == STATE_ON
+        assert controller.switch_on(key) is True
+
+    boost = global_id(hass, entry, "switch", "notify_boost")
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": boost}, blocking=True
+    )
+    assert controller.switch_on("notify_boost") is False
+    assert stored(hass_storage, entry)["switches"] == {
+        "notifications": True,
+        "notify_boost": False,
+        "notify_anomalies": True,
+        "notify_system_state": True,
+    }
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert state(hass, boost).state == STATE_OFF
+    assert entry.runtime_data.controller.switch_on("notify_boost") is False
+    assert entry.runtime_data.controller.switch_on("notifications") is True
+
+
+async def test_invalid_stored_switches_fall_back_to_defaults(
+    hass: HomeAssistant, hass_storage: dict[str, Any], entry: MockConfigEntry
+) -> None:
+    """Missing or invalid stored values use the defaults (all on)."""
+    entry.add_to_hass(hass)
+    store(
+        hass_storage,
+        entry,
+        control_active=False,
+        switches={"notifications": False, "notify_boost": "yes"},
+    )
+    assert storage_key(entry.entry_id) in hass_storage
+    hass.states.async_set(VALVE_ACTUATOR, STATE_OFF)
+    set_zone(hass, 1)
+    set_zone(hass, 2)
+    await setup(hass, entry)
+    controller = entry.runtime_data.controller
+
+    assert controller.switch_on("notifications") is False
+    assert controller.switch_on("notify_boost") is True
+    assert controller.switch_on("notify_anomalies") is True
+    assert controller.switch_on("notify_system_state") is True

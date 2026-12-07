@@ -266,5 +266,97 @@
         "attic_already_configured": "The attic is already configured. Use Reconfigure to change it."
       }
     }
+  },
+  "entity": {
+    "binary_sensor": {
+      "boost_active": {
+        "name": "Boost active"
+      },
+      "natural_demand": {
+        "name": "Natural demand",
+        "state": {
+          "off": "Idle",
+          "on": "Calling"
+        }
+      },
+      "forced": {
+        "name": "Forced",
+        "state": {
+          "off": "Not forced",
+          "on": "Forced"
+        }
+      }
+    },
+    "sensor": {
+      "system_state": {
+        "name": "System state",
+        "state": {
+          "error": "Error",
+          "boost": "Boost",
+          "min_run": "Minimum run time",
+          "aggregation": "Aggregation",
+          "demand": "Demand",
+          "off": "Off"
+        },
+        "state_attributes": {
+          "control_active": {
+            "name": "Control active"
+          },
+          "forced_zones": {
+            "name": "Forced zones"
+          },
+          "min_run_remaining": {
+            "name": "Minimum run time remaining (min)"
+          }
+        }
+      },
+      "filtered_surplus": {
+        "name": "Filtered surplus"
+      },
+      "heat_pump_starts_today": {
+        "name": "Heat pump starts today"
+      },
+      "min_run_remaining": {
+        "name": "Minimum run time remaining"
+      },
+      "force_reason": {
+        "name": "Forcing reason",
+        "state": {
+          "none": "None",
+          "aggregation": "Aggregation",
+          "min_run": "Minimum run time",
+          "boost": "Boost",
+          "aggregation_min_run": "Aggregation + minimum run time",
+          "aggregation_boost": "Aggregation + boost",
+          "min_run_boost": "Minimum run time + boost",
+          "aggregation_min_run_boost": "Aggregation + minimum run time + boost"
+        },
+        "state_attributes": {
+          "reasons": {
+            "name": "Reasons"
+          }
+        }
+      },
+      "setpoint_distance": {
+        "name": "Distance from setpoint"
+      }
+    },
+    "switch": {
+      "control_active": {
+        "name": "Control active"
+      },
+      "notifications": {
+        "name": "Notifications"
+      },
+      "notify_boost": {
+        "name": "Boost notifications"
+      },
+      "notify_anomalies": {
+        "name": "Anomaly notifications"
+      },
+      "notify_system_state": {
+        "name": "System state notifications"
+      }
+    }
   }
 }

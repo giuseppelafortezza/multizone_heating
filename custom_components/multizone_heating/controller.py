@@ -1,8 +1,9 @@
 """Controller: control loop, entity reading, actuation, persistence (phase 3).
 
 The controller is a :class:`DataUpdateCoordinator` whose data is the
-:class:`~.engine.Decisions` of the last cycle (phase 4 entities will be
-``CoordinatorEntity``). Every cycle:
+:class:`CycleData` of the last cycle (engine input and
+:class:`~.engine.Decisions`), read by the ``CoordinatorEntity`` entities.
+Every cycle:
 
 1. reads the configured entities and builds an :class:`EngineState`;
 2. calls the pure :func:`~.engine.decide`;
@@ -53,6 +54,7 @@ from .const import (
     CONF_DELTA,
     CONF_ENGAGE_THRESHOLD,
     CONF_FILTER_TAU,
+    CONF_GRID_SENSOR,
     CONF_HEAT_PUMP_POWER,
     CONF_INPUT,
     CONF_LIMIT_SWITCH,
@@ -105,7 +107,14 @@ from .engine import (
     decide,
     restore_memory,
 )
-from .storage import KEY_CONTROL_ACTIVE, KEY_ENGINE, MultizoneHeatingStore
+from .storage import (
+    DEFAULT_SWITCHES,
+    KEY_CONTROL_ACTIVE,
+    KEY_ENGINE,
+    KEY_SWITCHES,
+    MultizoneHeatingStore,
+    parse_switches,
+)
 
 if TYPE_CHECKING:
     from . import MultizoneHeatingConfigEntry
@@ -160,6 +169,8 @@ class ControllerConfig:
     cycle: timedelta
     zones: Mapping[str, ZoneConfig]
     attic: AtticConfig | None
+    # None: no grid exchange sensor, PV boost disabled (REQUIREMENTS 10.2)
+    grid_sensor: str | None
     params: EngineParams
 
 
@@ -236,6 +247,7 @@ def build_config(entry: MultizoneHeatingConfigEntry) -> ControllerConfig:
         ),
         zones=zones,
         attic=attic,
+        grid_sensor=options.get(CONF_GRID_SENSOR) or None,
         params=params,
     )
 
@@ -245,7 +257,15 @@ def build_config(entry: MultizoneHeatingConfigEntry) -> ControllerConfig:
 # ---------------------------------------------------------------------------
 
 
-class MultizoneHeatingController(DataUpdateCoordinator[Decisions]):
+@dataclass(frozen=True, slots=True)
+class CycleData:
+    """Result of a cycle: the engine input snapshot and its decisions."""
+
+    state: EngineState
+    decisions: Decisions
+
+
+class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
     """Run the control cycle and own the 1 Mini outputs of the zones."""
 
     config_entry: MultizoneHeatingConfigEntry
@@ -262,11 +282,13 @@ class MultizoneHeatingController(DataUpdateCoordinator[Decisions]):
         )
         self._store = MultizoneHeatingStore(hass, entry.entry_id)
         self._control_active = False  # first installation: off (phase 3)
+        self._switches: dict[str, bool] = dict(DEFAULT_SWITCHES)
         self._saved_engine: dict[str, Any] = {}
         self._last_saved: dict[str, Any] | None = None
         self._memory: EngineMemory | None = None
         self._restored = False
         self._restore_warned = False
+        self._started = False
         self._stopping = False
         self._unsub_started: CALLBACK_TYPE | None = None
         self._unsub_listener: CALLBACK_TYPE | None = None
@@ -283,10 +305,12 @@ class MultizoneHeatingController(DataUpdateCoordinator[Decisions]):
         engine = stored.get(KEY_ENGINE)
         self._saved_engine = dict(engine) if isinstance(engine, Mapping) else {}
         self._control_active = stored.get(KEY_CONTROL_ACTIVE) is True
+        self._switches = parse_switches(stored.get(KEY_SWITCHES))
         self._last_saved = stored or None
         LOGGER.debug(
-            "Loaded stored data: control active=%s, run state=%s",
+            "Loaded stored data: control active=%s, switches=%s, run state=%s",
             self._control_active,
+            self._switches,
             self._saved_engine,
         )
         if self.hass.config.units.temperature_unit != UnitOfTemperature.CELSIUS:
@@ -306,6 +330,7 @@ class MultizoneHeatingController(DataUpdateCoordinator[Decisions]):
         self._unsub_started = None
         if self._stopping:
             return
+        self._started = True
         LOGGER.info(
             "Multizone Heating started: %d zone(s), attic %s, cycle %s s, control %s",
             len(self.config.zones),
@@ -322,6 +347,17 @@ class MultizoneHeatingController(DataUpdateCoordinator[Decisions]):
     @callback
     def _handle_cycle_done(self) -> None:
         """Do nothing: this listener only keeps the cycle scheduled."""
+
+    @callback
+    @override
+    def _schedule_refresh(self) -> None:
+        """Schedule the next cycle, but never before Home Assistant has started.
+
+        The entities subscribe when they are added, which during startup can
+        happen well before the Shelly and Tuya entities are loaded.
+        """
+        if self._started:
+            super()._schedule_refresh()
 
     @override
     async def async_shutdown(self) -> None:
@@ -363,10 +399,27 @@ class MultizoneHeatingController(DataUpdateCoordinator[Decisions]):
         await self._async_save_if_changed()
         self.async_update_listeners()
 
+    # -- Notification switches ----------------------------------------------
+
+    def switch_on(self, key: str) -> bool:
+        """Return the state of a notification switch (``storage.SWITCH_*``)."""
+        return self._switches[key]
+
+    async def async_set_switch(self, key: str, on: bool) -> None:
+        """Turn a notification switch on or off (persisted immediately)."""
+        if key not in self._switches:
+            raise KeyError(key)
+        if self._switches[key] == on:
+            return
+        self._switches[key] = on
+        LOGGER.info("Switch %s turned %s", key, "on" if on else "off")
+        await self._async_save_if_changed()
+        self.async_update_listeners()
+
     # -- Cycle --------------------------------------------------------------
 
     @override
-    async def _async_update_data(self) -> Decisions:
+    async def _async_update_data(self) -> CycleData:
         """Run one control cycle."""
         now = dt_util.utcnow()
         state = self._read_state(now)
@@ -376,7 +429,7 @@ class MultizoneHeatingController(DataUpdateCoordinator[Decisions]):
         await self._async_apply(decisions.commands)
         self._log_cycle(decisions)
         await self._async_save_if_changed()
-        return decisions
+        return CycleData(state=state, decisions=decisions)
 
     def _restore_if_needed(self, state: EngineState, now: datetime) -> EngineMemory:
         """Return the memory for this cycle, restoring it after a restart.
@@ -519,7 +572,11 @@ class MultizoneHeatingController(DataUpdateCoordinator[Decisions]):
             if self._restored and self._memory is not None
             else self._saved_engine
         )
-        return {KEY_ENGINE: engine, KEY_CONTROL_ACTIVE: self._control_active}
+        return {
+            KEY_ENGINE: engine,
+            KEY_CONTROL_ACTIVE: self._control_active,
+            KEY_SWITCHES: dict(self._switches),
+        }
 
     async def _async_save_if_changed(self) -> None:
         """Save only when the persistent data changed (a few times per hour)."""
