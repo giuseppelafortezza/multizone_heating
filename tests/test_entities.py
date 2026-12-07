@@ -40,7 +40,11 @@ GLOBAL_KEYS = {
     ("switch", "notify_anomalies"),
     ("switch", "notify_system_state"),
 }
-BOOST_KEYS = {("sensor", "filtered_surplus"), ("binary_sensor", "boost_active")}
+BOOST_KEYS = {
+    ("sensor", "filtered_surplus"),
+    ("binary_sensor", "boost_active"),
+    ("binary_sensor", "boost_available"),
+}
 ZONE_KEYS = {
     ("sensor", "force_reason"),
     ("sensor", "setpoint_distance"),
@@ -187,7 +191,7 @@ async def test_entities_created_with_and_without_attic(
 
 
 async def test_boost_entities_only_with_grid_sensor(hass: HomeAssistant) -> None:
-    """Filtered surplus and boost active exist only with a grid sensor (10.2)."""
+    """Boost entities exist only with a grid sensor (10.2, 10.13)."""
     entry = make_entry(**{CONF_GRID_SENSOR: "sensor.grid_power"})
     hass.states.async_set(VALVE_ACTUATOR, STATE_OFF)
     set_zone(hass, 1)
@@ -200,12 +204,15 @@ async def test_boost_entities_only_with_grid_sensor(hass: HomeAssistant) -> None
         if e.config_subentry_id is None
     }
     assert keys == GLOBAL_KEYS | BOOST_KEYS
-    # Boost logic arrives in phase 5: no surplus yet, boost off
+    # Grid sensor missing: no surplus, boost off and not available
     surplus = state(hass, global_id(hass, entry, "sensor", "filtered_surplus"))
     assert surplus.state == STATE_UNKNOWN
     assert surplus.attributes["unit_of_measurement"] == "kW"
     boost = global_id(hass, entry, "binary_sensor", "boost_active")
     assert state(hass, boost).state == STATE_OFF
+    available = state(hass, global_id(hass, entry, "binary_sensor", "boost_available"))
+    assert available.state == STATE_OFF
+    assert available.attributes["blocker"] == "grid_unavailable"
 
 
 async def test_removing_zone_removes_its_device_and_entities(

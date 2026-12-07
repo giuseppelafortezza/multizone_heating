@@ -14,6 +14,9 @@ Approved clarifications used here (REQUIREMENTS section 10):
 * 10.9 - blocking anomalies (system state ``ERROR``): valve actuator
   unavailable, Text 200 fault, all zones unavailable. Zones keep being managed.
 * 10.10 - the run start and the zones active during the run are persisted.
+* 10.13 - the boost availability (:attr:`BoostInfo.available`) is computed at
+  every cycle; the sunset and cloud checks are evaluated at every cycle but
+  still block the start only with the heat pump off (4.5).
 """
 
 from __future__ import annotations
@@ -103,13 +106,26 @@ class MinRunCause(StrEnum):
 
 
 class CheckResult(StrEnum):
-    """Outcome of a boost start pre-condition (sunset, clouds)."""
+    """Outcome of a boost start pre-condition (sunset, clouds).
 
-    NOT_EVALUATED = "not_evaluated"  # not needed this cycle
+    Evaluated at every cycle while the boost is enabled; it blocks the start
+    only when the heat pump is off (REQUIREMENTS 4.5).
+    """
+
     DISABLED = "disabled"  # not configured
     PASSED = "passed"
     FAILED = "failed"
     NO_DATA = "no_data"  # data missing: check ignored (to be logged)
+
+
+class BoostBlocker(StrEnum):
+    """Why the boost is not available now (REQUIREMENTS 10.13)."""
+
+    NONE = "none"  # available (or already active)
+    GRID_UNAVAILABLE = "grid_unavailable"
+    LOW_SURPLUS = "low_surplus"
+    SUNSET = "sunset"
+    CLOUDS = "clouds"
 
 
 class CommandAction(StrEnum):
@@ -393,15 +409,27 @@ class ZoneDecision:
 
 @dataclass(frozen=True, slots=True)
 class BoostInfo:
-    """Boost status of the cycle (REQUIREMENTS 4.5)."""
+    """Boost status of the cycle (REQUIREMENTS 4.5, 10.13).
+
+    ``available`` tells whether the boost could start now, regardless of the
+    start delay: the filtered surplus is above the threshold and, with the
+    heat pump off, neither the sunset nor the cloud check fails. It stays true
+    while the boost is active. ``blocker`` is the first reason why it is not
+    available; ``start_delay_remaining`` the time left before the start delay
+    elapses (``None`` when the surplus is not above the threshold or the boost
+    is active).
+    """
 
     enabled: bool = False
     active: bool = False
     surplus_kw: float | None = None  # surplus_raw
     ema_kw: float | None = None
     zones: tuple[str, ...] = ()
-    sunset_check: CheckResult = CheckResult.NOT_EVALUATED
-    cloud_check: CheckResult = CheckResult.NOT_EVALUATED
+    sunset_check: CheckResult = CheckResult.DISABLED
+    cloud_check: CheckResult = CheckResult.DISABLED
+    available: bool = False
+    blocker: BoostBlocker = BoostBlocker.NONE
+    start_delay_remaining: timedelta | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -475,6 +503,9 @@ class _Boost:
     ended: bool
     sunset_check: CheckResult
     cloud_check: CheckResult
+    available: bool
+    blocker: BoostBlocker
+    start_delay_remaining: timedelta | None
 
 
 def _is_fault(text: str) -> bool:
@@ -678,6 +709,9 @@ def _update_boost(
             ended=False,
             sunset_check=CheckResult.DISABLED,
             cloud_check=CheckResult.DISABLED,
+            available=False,
+            blocker=BoostBlocker.NONE,
+            start_delay_remaining=None,
         )
 
     now = state.now
@@ -703,7 +737,14 @@ def _update_boost(
     above_since = memory.above_since
     below_since = memory.below_since
     started = ended = False
-    sunset_check = cloud_check = CheckResult.NOT_EVALUATED
+    # Evaluated at every cycle (for the "boost available" diagnostic, 10.13);
+    # they block the start only with the heat pump off (4.5).
+    sunset_check = _sunset_check(state, params)
+    cloud_check = _cloud_check(state, params)
+    checks_failed = not pdc_on and CheckResult.FAILED in (sunset_check, cloud_check)
+    available = True
+    blocker = BoostBlocker.NONE
+    delay_remaining: timedelta | None = None
 
     if not active:
         below_since = None
@@ -711,13 +752,23 @@ def _update_boost(
             surplus is not None and ema is not None and ema >= params.boost_threshold_kw
         )
         above_since = (above_since or now) if above else None
-        if above_since is not None and now - above_since >= params.boost_start_delay:
-            if not pdc_on:
-                sunset_check = _sunset_check(state, params)
-                cloud_check = _cloud_check(state, params)
-            if CheckResult.FAILED not in (sunset_check, cloud_check):
+        if surplus is None:
+            blocker = BoostBlocker.GRID_UNAVAILABLE
+        elif not above:
+            blocker = BoostBlocker.LOW_SURPLUS
+        elif not pdc_on and sunset_check is CheckResult.FAILED:
+            blocker = BoostBlocker.SUNSET
+        elif not pdc_on and cloud_check is CheckResult.FAILED:
+            blocker = BoostBlocker.CLOUDS
+        available = blocker is BoostBlocker.NONE
+        if above_since is not None:
+            delay_remaining = max(
+                params.boost_start_delay - (now - above_since), timedelta(0)
+            )
+            if delay_remaining == timedelta(0) and not checks_failed:
                 active = started = True
                 above_since = None
+                delay_remaining = None
     else:
         above_since = None
         # A missing grid reading counts as "below": a short gap does not stop
@@ -732,6 +783,14 @@ def _update_boost(
             active = False
             ended = True
             below_since = None
+            # Just ended: available again only from the next cycle, when the
+            # start rule is evaluated again
+            available = False
+            blocker = (
+                BoostBlocker.GRID_UNAVAILABLE
+                if surplus is None
+                else BoostBlocker.LOW_SURPLUS
+            )
 
     return _Boost(
         active=active,
@@ -744,6 +803,9 @@ def _update_boost(
         ended=ended,
         sunset_check=sunset_check,
         cloud_check=cloud_check,
+        available=available,
+        blocker=blocker,
+        start_delay_remaining=delay_remaining,
     )
 
 
@@ -1012,6 +1074,9 @@ def decide(state: EngineState, params: EngineParams, memory: EngineMemory) -> De
             zones=tuple(z for z in turn_on if z in boost_zones),
             sunset_check=boost.sunset_check,
             cloud_check=boost.cloud_check,
+            available=boost.available,
+            blocker=boost.blocker,
+            start_delay_remaining=boost.start_delay_remaining,
         ),
         memory=new_memory,
     )

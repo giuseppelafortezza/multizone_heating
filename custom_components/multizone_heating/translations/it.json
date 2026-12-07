@@ -44,7 +44,7 @@
           "filter_tau": "Costante di tempo del filtro esponenziale applicato al surplus.",
           "boost_start_delay": "Per quanto tempo il surplus filtrato deve restare sopra la soglia prima che il boost parta.",
           "boost_stop_delay": "Per quanto tempo il surplus filtrato deve restare sotto la soglia meno l'isteresi prima che il boost termini.",
-          "weather_entity": "Entità meteo opzionale con previsioni orarie, usata per non accendere la pompa di calore per un boost quando è nuvoloso.",
+          "weather_entity": "Entità meteo opzionale con previsioni orarie (vengono elencate solo queste), usata per non accendere la pompa di calore per un boost quando è nuvoloso. La nuvolosità più alta prevista per la prossima ora viene confrontata con la soglia.",
           "cloud_threshold": "Se la nuvolosità prevista per la prossima ora supera questo valore, il boost non accende la pompa di calore.",
           "use_sunset": "Non accendere la pompa di calore per un boost se il tramonto è più vicino del tempo minimo."
         }
@@ -124,7 +124,7 @@
           "filter_tau": "Costante di tempo del filtro esponenziale applicato al surplus.",
           "boost_start_delay": "Per quanto tempo il surplus filtrato deve restare sopra la soglia prima che il boost parta.",
           "boost_stop_delay": "Per quanto tempo il surplus filtrato deve restare sotto la soglia meno l'isteresi prima che il boost termini.",
-          "weather_entity": "Entità meteo opzionale con previsioni orarie, usata per non accendere la pompa di calore per un boost quando è nuvoloso.",
+          "weather_entity": "Entità meteo opzionale con previsioni orarie (vengono elencate solo queste), usata per non accendere la pompa di calore per un boost quando è nuvoloso. La nuvolosità più alta prevista per la prossima ora viene confrontata con la soglia.",
           "cloud_threshold": "Se la nuvolosità prevista per la prossima ora supera questo valore, il boost non accende la pompa di calore.",
           "use_sunset": "Non accendere la pompa di calore per un boost se il tramonto è più vicino del tempo minimo."
         }
@@ -270,7 +270,69 @@
   "entity": {
     "binary_sensor": {
       "boost_active": {
-        "name": "Boost attivo"
+        "name": "Boost attivo",
+        "state_attributes": {
+          "zones": {
+            "name": "Zone"
+          },
+          "surplus": {
+            "name": "Surplus (kW)"
+          },
+          "sunset_check": {
+            "name": "Controllo tramonto",
+            "state": {
+              "disabled": "Disattivato",
+              "passed": "Superato",
+              "failed": "Non superato",
+              "no_data": "Dati mancanti"
+            }
+          },
+          "cloud_check": {
+            "name": "Controllo nuvole",
+            "state": {
+              "disabled": "Disattivato",
+              "passed": "Superato",
+              "failed": "Non superato",
+              "no_data": "Dati mancanti"
+            }
+          }
+        }
+      },
+      "boost_available": {
+        "name": "Boost disponibile",
+        "state_attributes": {
+          "blocker": {
+            "name": "Bloccato da",
+            "state": {
+              "none": "Niente",
+              "grid_unavailable": "Sensore di rete non disponibile",
+              "low_surplus": "Surplus insufficiente",
+              "sunset": "Tramonto troppo vicino",
+              "clouds": "Nuvole"
+            }
+          },
+          "sunset_check": {
+            "name": "Controllo tramonto",
+            "state": {
+              "disabled": "Disattivato",
+              "passed": "Superato",
+              "failed": "Non superato",
+              "no_data": "Dati mancanti"
+            }
+          },
+          "cloud_check": {
+            "name": "Controllo nuvole",
+            "state": {
+              "disabled": "Disattivato",
+              "passed": "Superato",
+              "failed": "Non superato",
+              "no_data": "Dati mancanti"
+            }
+          },
+          "start_delay_remaining": {
+            "name": "Attesa residua all'avvio (min)"
+          }
+        }
       },
       "natural_demand": {
         "name": "Richiesta naturale",

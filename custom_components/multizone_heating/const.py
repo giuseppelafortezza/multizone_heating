@@ -69,6 +69,24 @@ DEFAULT_BOOST_STOP_DELAY_MINUTES: Final = 10
 DEFAULT_CLOUD_THRESHOLD_PERCENT: Final = 70
 DEFAULT_USE_SUNSET: Final = True
 
+# PV boost inputs (phase 5). Plain strings instead of imports from the sun and
+# weather integrations, which are optional (REQUIREMENTS 2).
+SUN_ENTITY: Final = "sun.sun"
+SUN_STATE_BELOW_HORIZON: Final = "below_horizon"
+SUN_ATTR_NEXT_SETTING: Final = "next_setting"
+WEATHER_DOMAIN: Final = "weather"
+WEATHER_SERVICE_GET_FORECASTS: Final = "get_forecasts"
+WEATHER_FORECAST_HOURLY: Final = "hourly"
+WEATHER_ATTR_FORECAST: Final = "forecast"
+WEATHER_ATTR_FORECAST_TIME: Final = "datetime"
+WEATHER_ATTR_CLOUD_COVERAGE: Final = "cloud_coverage"
+# Entity selector filter: weather entities with hourly forecasts
+WEATHER_FEATURE_FORECAST_HOURLY: Final = "weather.WeatherEntityFeature.FORECAST_HOURLY"
+# Hourly forecasts: one call every 15 minutes is enough (max 4 per hour)
+WEATHER_CACHE_MINUTES: Final = 15
+# Each hourly forecast covers one hour from its datetime (REQUIREMENTS 10.11)
+FORECAST_PERIOD_MINUTES: Final = 60
+
 # Zone (REQUIREMENTS sections 3, 6, 10.1)
 DEFAULT_ZONE_DELTA: Final = 0.5  # °C
 DEFAULT_ZONE_TMIN: Final = 15.0  # °C

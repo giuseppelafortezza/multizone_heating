@@ -1,6 +1,7 @@
-"""Binary sensors (REQUIREMENTS 7, phase 4).
+"""Binary sensors (REQUIREMENTS 7, phases 4-5).
 
-Global: boost active (only with a grid sensor, REQUIREMENTS 10.2).
+Global, only with a grid sensor (REQUIREMENTS 10.2): boost active and the
+"boost available" diagnostic (10.13).
 Per zone: natural demand ``R_z`` (1 Mini input, as read in the cycle) and
 forced ``F_z``.
 """
@@ -9,22 +10,65 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import override
+from typing import Any, override
 
 from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
     BinarySensorEntityDescription,
 )
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import MultizoneHeatingConfigEntry
-from .controller import ControllerConfig, CycleData
+from .controller import ControllerConfig, CycleData, MultizoneHeatingController
 from .engine import ZoneDecision, ZoneState
 from .entity import MultizoneHeatingEntity, MultizoneHeatingZoneEntity
 
 # Entities only read the controller: no parallel update limit needed
 PARALLEL_UPDATES = 0
+
+ATTR_ZONES = "zones"
+ATTR_SURPLUS = "surplus"
+ATTR_SUNSET_CHECK = "sunset_check"
+ATTR_CLOUD_CHECK = "cloud_check"
+ATTR_BLOCKER = "blocker"
+ATTR_START_DELAY_REMAINING = "start_delay_remaining"
+
+
+def _boost_active_attributes(
+    controller: MultizoneHeatingController, cycle: CycleData
+) -> dict[str, Any]:
+    """Zones forced by the boost, raw surplus (kW) and start checks."""
+    boost = cycle.decisions.boost
+    zones = controller.config.zones
+    return {
+        ATTR_ZONES: [
+            zones[zone_id].name if zone_id in zones else zone_id
+            for zone_id in boost.zones
+        ],
+        ATTR_SURPLUS: round(boost.surplus_kw, 2)
+        if boost.surplus_kw is not None
+        else None,
+        ATTR_SUNSET_CHECK: boost.sunset_check.value,
+        ATTR_CLOUD_CHECK: boost.cloud_check.value,
+    }
+
+
+def _boost_available_attributes(
+    _controller: MultizoneHeatingController, cycle: CycleData
+) -> dict[str, Any]:
+    """Blocker, start checks and minutes left before the start delay ends."""
+    boost = cycle.decisions.boost
+    remaining = boost.start_delay_remaining
+    return {
+        ATTR_BLOCKER: boost.blocker.value,
+        ATTR_SUNSET_CHECK: boost.sunset_check.value,
+        ATTR_CLOUD_CHECK: boost.cloud_check.value,
+        ATTR_START_DELAY_REMAINING: round(remaining.total_seconds() / 60, 1)
+        if remaining is not None
+        else None,
+    }
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -32,6 +76,9 @@ class GlobalBinarySensorDescription(BinarySensorEntityDescription):
     """Description of a global binary sensor."""
 
     value_fn: Callable[[CycleData], bool | None]
+    attributes_fn: (
+        Callable[[MultizoneHeatingController, CycleData], dict[str, Any]] | None
+    ) = None
     exists_fn: Callable[[ControllerConfig], bool] = lambda _config: True
 
 
@@ -50,6 +97,15 @@ GLOBAL_BINARY_SENSORS: tuple[GlobalBinarySensorDescription, ...] = (
         key="boost_active",
         translation_key="boost_active",
         value_fn=lambda cycle: cycle.decisions.boost.active,
+        attributes_fn=_boost_active_attributes,
+        exists_fn=lambda config: config.grid_sensor is not None,
+    ),
+    GlobalBinarySensorDescription(
+        key="boost_available",
+        translation_key="boost_available",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda cycle: cycle.decisions.boost.available,
+        attributes_fn=_boost_available_attributes,
         exists_fn=lambda config: config.grid_sensor is not None,
     ),
 )
@@ -102,6 +158,15 @@ class GlobalBinarySensor(MultizoneHeatingEntity, BinarySensorEntity):
         if (cycle := self.cycle) is None:
             return None
         return self.entity_description.value_fn(cycle)
+
+    @property
+    @override
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return the attributes of the last cycle."""
+        attributes_fn = self.entity_description.attributes_fn
+        if attributes_fn is None or (cycle := self.cycle) is None:
+            return None
+        return attributes_fn(self.coordinator, cycle)
 
 
 class ZoneBinarySensor(MultizoneHeatingZoneEntity, BinarySensorEntity):

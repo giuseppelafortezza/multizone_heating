@@ -6,8 +6,8 @@
 | 1 | Config flow, subentries zone e mansarda, options, traduzioni | ✅ Completata (commit `95da184`) |
 | 2 | `engine.py` + test | ✅ Completata (commit `23befc8`) |
 | 3 | `controller.py` | ✅ Completata (commit `67c6385`) |
-| 4 | Entità | ✅ Completata — in attesa di approvazione |
-| 5 | Boost | ⏳ Da fare |
+| 4 | Entità | ✅ Completata (commit `ef01f71`) |
+| 5 | Boost | ✅ Completata — in attesa di approvazione |
 | 6 | `estimator.py` + storage + diagnostica + test | ⏳ Da fare |
 | 7 | Notifiche e log | ⏳ Da fare |
 | 8 | Revisione, README, checklist | ⏳ Da fare |
@@ -232,3 +232,58 @@
 3. Azione HACS dopo il Marketplace (Fase 0, punto 3): da controllare al primo push.
 4. Attuatore valvole non disponibile all'avvio (Fase 3, punto 4): da valutare in Fase 8.
 5. **hassfest** (schema di `icons.json` e `strings.json`) è eseguibile solo in CI: controllare l'esito al primo push.
+
+---
+
+## Fase 5 — Boost fotovoltaico
+
+### Fatto
+- `engine.py` (resta senza import di HA):
+  - Nuovo enum `BoostBlocker` (`none`, `grid_unavailable`, `low_surplus`, `sunset`, `clouds`).
+  - `BoostInfo` ha tre nuovi campi: `available`, `blocker`, `start_delay_remaining`.
+  - I controlli tramonto e nuvole si valutano a **ogni ciclo** con boost abilitato. La regola di avvio non cambia: bloccano l'avvio solo a PdC spenta.
+  - `available`: surplus filtrato ≥ soglia e, a PdC spenta, nessun controllo fallito. Resta vero per tutto il boost attivo (risposta A) e diventa falso nel ciclo in cui il boost finisce.
+  - Tolto `CheckResult.NOT_EVALUATED`, non più usato; il default di `BoostInfo` è `DISABLED`.
+- `controller.py`:
+  - `build_config`: `boost_enabled` vale `True` se c'è il sensore di rete; nuovi campi `grid_invert` e `weather` in `ControllerConfig`.
+  - **Rete**: valore convertito in kW con `PowerConverter` dall'unità del sensore, segno invertito se configurato. Valore non numerico o non disponibile → `None` (anomalia `grid_unavailable` del motore). Unità che non è una potenza → `None` più un WARNING che nomina l'unità.
+  - **Tramonto** (`sun.sun`): `next_setting` − adesso. Sotto l'orizzonte vale 0, quindi il controllo fallisce. `sun.sun` mancante o `next_setting` non valido → `None` (`no_data`).
+  - **Nuvole**: `weather.get_forecasts` (`hourly`, `return_response`), timeout 10 s, risultato in memoria per 15 minuti (anche in caso di errore), nessuna chiamata di notte o con l'entità meteo non disponibile. `next_hour_cloud_coverage()` restituisce il massimo delle previsioni che coprono la prossima ora. Errori, risposta inattesa o `cloud_coverage` mancante → `None` (`no_data`).
+  - **Log**: un WARNING quando un problema di un ingresso compare (o cambia) e un INFO quando si risolve, invece dell'INFO "dati mancanti" a ogni ciclo della Fase 3. INFO a inizio e fine boost con surplus filtrato e zone. INFO quando un controllo fallito rimanda l'avvio a PdC spenta (es. "sunset in 40 min < minimum run 60 min", "clouds 85 % > 70 %"), solo quando l'esito cambia. DEBUG del boost a ogni ciclo.
+- `const.py`: costanti di `sun.sun` e `weather.get_forecasts` come stringhe (nessun import dalle integrazioni `sun` e `weather`, che sono opzionali), cache meteo 15 min, filtro del selettore.
+- `config_flow.py`: il selettore del meteo elenca solo le entità con previsioni orarie (`filter` con `supported_features: weather.WeatherEntityFeature.FORECAST_HOURLY`).
+- `binary_sensor.py`:
+  - "Boost attivo": attributi `zones` (nomi delle zone forzate per boost), `surplus` (surplus grezzo in kW), `sunset_check`, `cloud_check`.
+  - Nuovo "Boost disponibile" (`boost_available`, `EntityCategory.DIAGNOSTIC`, solo con sensore di rete): attributi `blocker`, `sunset_check`, `cloud_check`, `start_delay_remaining` (min).
+- `icons.json`: icone di "Boost disponibile" (`mdi:weather-sunny` / `mdi:weather-sunny-off`).
+- `strings.json`, `translations/en.json`, `translations/it.json`: nome di "Boost disponibile", nomi e stati tradotti degli attributi, descrizione del campo meteo.
+- `docs/REQUIREMENTS.md`: chiarimenti 10.11–10.13 (sezioni 1–8 invariate).
+- Test:
+  - `tests/test_engine.py`: 11 nuovi casi (disponibilità con tutti i motivi di blocco, notte, dato meteo mancante, PdC accesa; conto alla rovescia dell'avvio; disponibile per tutto il boost; boost disabilitato; controlli falliti ignorati a PdC accesa).
+  - `tests/test_boost.py` (nuovo, 18 test): scelta della previsione (massimo, ora esatta, dati non validi, orari senza fuso); rete in W e kW, segno invertito, valori non numerici o non disponibili; unità sbagliata con un solo WARNING e risoluzione; tramonto, notte e `sun.sun` mancante; meteo in memoria per 15 minuti e non letto di notte; errori del meteo, `cloud_coverage` mancante, entità non disponibile; meteo non configurato; boost disabilitato senza sensore di rete; percorso completo con le entità (surplus che sale, "Boost disponibile" con conto alla rovescia, avvio dopo 5 min con la zona sotto `Tboost`, attributi, fine dopo il ritardo con il tempo minimo che tiene la zona forzata); avvio rimandato da tramonto o nuvole con un solo INFO e avvio appena la PdC si accende; filtro del selettore meteo.
+  - `tests/test_entities.py`: entità del boost ora tre (con "Boost disponibile").
+
+### Verifiche
+- `.venv/bin/ruff check .` → pulito; `.venv/bin/ruff format --check .` → pulito.
+- `.venv/bin/pytest` → **119 passed**. Nei log dei test non ci sono warning di HA su traduzioni o attributi. Gli avvisi asyncio "took N seconds" nei test con `freezer` dipendono solo dall'orologio simulato.
+- API verificate nel codice di HA 2026.10.4 installato: `PowerConverter.VALID_UNITS` / `convert`, stati e attributo `next_setting` di `sun.sun`, servizio `weather.get_forecasts` (risposta `{entity_id: {"forecast": [...]}}`, chiavi `datetime` e `cloud_coverage`), filtro `supported_features` del selettore di entità (solo dentro `filter`, risolto nel valore numerico).
+
+### Decisioni prese
+- **10.11**: nuvolosità della prossima ora = massimo delle previsioni che la coprono (risposta 1A).
+- **10.12**: `sun.sun` assente → controllo ignorato (risposta 2B); di notte il controllo fallisce (risposta 4).
+- **10.13**: sensore diagnostico "Boost disponibile", acceso per tutto il boost (risposta A). Segue la regola di avvio, quindi a PdC accesa tramonto e nuvole non lo spengono: in quel caso il boost partirebbe davvero. I due esiti restano comunque visibili negli attributi.
+- **Meteo letto anche durante il boost** (sempre con sole sopra l'orizzonte): i controlli si valutano a ogni ciclo e compaiono negli attributi di entrambe le entità. Con la memoria di 15 minuti sono al massimo 4 chiamate all'ora.
+- **Chiamata meteo fallita**: non viene ripetuta prima di 15 minuti, per non chiamare un servizio in errore a ogni ciclo.
+- Nessun import dalle integrazioni `sun` e `weather`: sono opzionali e non sono dipendenze del manifest.
+
+### Cosa resta
+- Fase 6: `estimator.py`, storage dello stimatore e diagnostiche di stima.
+- Fase 7: notifiche di inizio e fine boost (gli attributi `zones` e `surplus` di "Boost attivo" sono già pronti), anomalie, stato sistema.
+
+### Problemi aperti
+1. Segnaposto `OWNER` (Fase 0, punto 1) ancora da sostituire prima del primo push.
+2. Test su HA 2026.10.4 invece di 2026.12 (Fase 1, punto 2).
+3. Azione HACS dopo il Marketplace (Fase 0, punto 3): da controllare al primo push.
+4. Attuatore valvole non disponibile all'avvio (Fase 3, punto 4): da valutare in Fase 8.
+5. hassfest (Fase 4, punto 5): da controllare al primo push, ora anche per il filtro `supported_features` del selettore meteo.
+6. **Sensore di rete con aggiornamenti rari**: il filtro usa l'ultimo valore letto a ogni ciclo. Se il sensore si aggiorna di rado (es. ogni 5 minuti), lo stesso valore viene contato più volte. Con τ = 10 min l'effetto è piccolo; da verificare con il sensore reale in messa in servizio (Fase 8).

@@ -44,7 +44,7 @@
           "filter_tau": "Time constant of the exponential filter applied to the surplus.",
           "boost_start_delay": "How long the filtered surplus must stay above the threshold before the boost starts.",
           "boost_stop_delay": "How long the filtered surplus must stay below the threshold minus the hysteresis before the boost ends.",
-          "weather_entity": "Optional weather entity with hourly forecasts, used to avoid starting the heat pump for a boost when it is cloudy.",
+          "weather_entity": "Optional weather entity with hourly forecasts (only those are listed), used to avoid starting the heat pump for a boost when it is cloudy. The highest cloud coverage forecast for the next hour is compared with the threshold.",
           "cloud_threshold": "If the forecast cloud coverage for the next hour is above this value, the boost does not start the heat pump.",
           "use_sunset": "Do not start the heat pump for a boost if sunset is closer than the minimum run time."
         }
@@ -124,7 +124,7 @@
           "filter_tau": "Time constant of the exponential filter applied to the surplus.",
           "boost_start_delay": "How long the filtered surplus must stay above the threshold before the boost starts.",
           "boost_stop_delay": "How long the filtered surplus must stay below the threshold minus the hysteresis before the boost ends.",
-          "weather_entity": "Optional weather entity with hourly forecasts, used to avoid starting the heat pump for a boost when it is cloudy.",
+          "weather_entity": "Optional weather entity with hourly forecasts (only those are listed), used to avoid starting the heat pump for a boost when it is cloudy. The highest cloud coverage forecast for the next hour is compared with the threshold.",
           "cloud_threshold": "If the forecast cloud coverage for the next hour is above this value, the boost does not start the heat pump.",
           "use_sunset": "Do not start the heat pump for a boost if sunset is closer than the minimum run time."
         }
@@ -270,7 +270,69 @@
   "entity": {
     "binary_sensor": {
       "boost_active": {
-        "name": "Boost active"
+        "name": "Boost active",
+        "state_attributes": {
+          "zones": {
+            "name": "Zones"
+          },
+          "surplus": {
+            "name": "Surplus (kW)"
+          },
+          "sunset_check": {
+            "name": "Sunset check",
+            "state": {
+              "disabled": "Disabled",
+              "passed": "Passed",
+              "failed": "Failed",
+              "no_data": "No data"
+            }
+          },
+          "cloud_check": {
+            "name": "Cloud check",
+            "state": {
+              "disabled": "Disabled",
+              "passed": "Passed",
+              "failed": "Failed",
+              "no_data": "No data"
+            }
+          }
+        }
+      },
+      "boost_available": {
+        "name": "Boost available",
+        "state_attributes": {
+          "blocker": {
+            "name": "Blocked by",
+            "state": {
+              "none": "Nothing",
+              "grid_unavailable": "Grid sensor unavailable",
+              "low_surplus": "Low surplus",
+              "sunset": "Sunset too close",
+              "clouds": "Clouds"
+            }
+          },
+          "sunset_check": {
+            "name": "Sunset check",
+            "state": {
+              "disabled": "Disabled",
+              "passed": "Passed",
+              "failed": "Failed",
+              "no_data": "No data"
+            }
+          },
+          "cloud_check": {
+            "name": "Cloud check",
+            "state": {
+              "disabled": "Disabled",
+              "passed": "Passed",
+              "failed": "Failed",
+              "no_data": "No data"
+            }
+          },
+          "start_delay_remaining": {
+            "name": "Start delay remaining (min)"
+          }
+        }
       },
       "natural_demand": {
         "name": "Natural demand",

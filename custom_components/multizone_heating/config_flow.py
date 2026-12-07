@@ -104,6 +104,7 @@ from .const import (
     RANGE_ZONE_TEMPERATURE,
     SUBENTRY_ATTIC,
     SUBENTRY_ZONE,
+    WEATHER_FEATURE_FORECAST_HOURLY,
 )
 
 TITLE = "Multizone Heating"
@@ -227,7 +228,15 @@ ENERGY_SCHEMA = probatio.Schema(
         probatio.Required(
             CONF_BOOST_STOP_DELAY, default=DEFAULT_BOOST_STOP_DELAY_MINUTES
         ): _number(RANGE_BOOST_DELAY, UnitOfTime.MINUTES),
-        probatio.Optional(CONF_WEATHER): _entity("weather"),
+        # Only weather entities with hourly forecasts (REQUIREMENTS 4.5)
+        probatio.Optional(CONF_WEATHER): selector.EntitySelector(
+            selector.EntitySelectorConfig(
+                filter=selector.EntityFilterSelectorConfig(
+                    domain="weather",
+                    supported_features=[WEATHER_FEATURE_FORECAST_HOURLY],
+                )
+            )
+        ),
         probatio.Required(
             CONF_CLOUD_THRESHOLD, default=DEFAULT_CLOUD_THRESHOLD_PERCENT
         ): _number(RANGE_PERCENT, PERCENTAGE),

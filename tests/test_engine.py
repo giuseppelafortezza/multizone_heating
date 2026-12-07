@@ -13,6 +13,7 @@ from custom_components.multizone_heating.engine import (
     Anomaly,
     AnomalyType,
     AtticState,
+    BoostBlocker,
     CheckResult,
     Command,
     CommandAction,
@@ -674,7 +675,8 @@ def test_boost_start_requires_sustained_surplus() -> None:
     assert result.system_state is SystemState.BOOST
     started = [e for e in result.events if e.type is EventType.BOOST_STARTED]
     assert started[0].zones == ("kitchen", "living")
-    assert result.boost.sunset_check is CheckResult.NOT_EVALUATED  # pump on
+    # Evaluated every cycle, but with the pump on a missing sunset is irrelevant
+    assert result.boost.sunset_check is CheckResult.NO_DATA
 
 
 def test_boost_start_timer_resets_when_surplus_drops() -> None:
@@ -747,6 +749,95 @@ def test_boost_start_checks_disabled() -> None:
     assert result.boost.active
     assert result.boost.sunset_check is CheckResult.DISABLED
     assert result.boost.cloud_check is CheckResult.DISABLED
+
+
+def test_pump_on_ignores_failed_checks_for_start() -> None:
+    """With the pump already on, sunset and clouds do not block the start."""
+    params = boost_params(use_weather=True, boost_start_delay=timedelta(0))
+    state = make_state(
+        {"living": zone(), "kitchen": zone()},
+        grid_kw=-3.0,
+        time_to_sunset=timedelta(0),
+        cloud_coverage=100.0,
+    )
+    result = decide(state, params, EngineMemory(pdc_on=True))
+    assert result.boost.active
+    assert result.boost.sunset_check is CheckResult.FAILED
+    assert result.boost.cloud_check is CheckResult.FAILED
+
+
+# -- Boost availability (REQUIREMENTS 10.13) --------------------------------
+
+
+@pytest.mark.parametrize(
+    ("grid_kw", "pdc_on", "sunset", "clouds", "available", "blocker"),
+    [
+        (None, False, timedelta(hours=3), 20.0, False, BoostBlocker.GRID_UNAVAILABLE),
+        (-1.0, False, timedelta(hours=3), 20.0, False, BoostBlocker.LOW_SURPLUS),
+        (-3.0, False, timedelta(minutes=30), 20.0, False, BoostBlocker.SUNSET),
+        (-3.0, False, timedelta(0), 20.0, False, BoostBlocker.SUNSET),  # night
+        (-3.0, False, timedelta(hours=3), 90.0, False, BoostBlocker.CLOUDS),
+        (-3.0, False, timedelta(hours=3), None, True, BoostBlocker.NONE),  # no data
+        (-3.0, False, timedelta(hours=3), 20.0, True, BoostBlocker.NONE),
+        (-3.0, True, timedelta(minutes=30), 90.0, True, BoostBlocker.NONE),  # pump on
+    ],
+)
+def test_boost_availability(
+    grid_kw, pdc_on, sunset, clouds, available, blocker
+) -> None:
+    """Available = surplus above threshold and (pump on or no check failing)."""
+    params = boost_params(use_weather=True)
+    # No time elapsed since the last sample: the filter keeps -grid_kw
+    ema = -grid_kw if grid_kw is not None else 3.0
+    memory = EngineMemory(pdc_on=pdc_on, ema_kw=ema, ema_time=NOW)
+    state = make_state(
+        {"living": zone(), "kitchen": zone()},
+        pdc_on=pdc_on,
+        grid_kw=grid_kw,
+        time_to_sunset=sunset,
+        cloud_coverage=clouds,
+    )
+    result = decide(state, params, memory)
+    assert not result.boost.active  # start delay not elapsed yet
+    assert result.boost.available is available
+    assert result.boost.blocker is blocker
+
+
+def test_boost_availability_start_delay_and_active_boost() -> None:
+    """Start delay countdown; available stays on during the whole boost (A)."""
+    params = boost_params(filter_tau=timedelta(minutes=1))
+    memory = EngineMemory(pdc_on=True, ema_kw=3.0, ema_time=NOW - MIN)
+    result = run_boost_cycles(params, memory, 3, grid_kw=-3.0)
+    assert result.boost.available
+    assert result.boost.start_delay_remaining == 3 * MIN
+    result = run_boost_cycles(
+        params, result.memory, 3, grid_kw=-3.0, start=NOW + 3 * MIN
+    )
+    assert result.boost.active
+    assert result.boost.available
+    assert result.boost.start_delay_remaining is None
+    # surplus 1.3 kW: below the start threshold but above the stop one
+    result = run_boost_cycles(
+        params, result.memory, 15, grid_kw=0.05, start=NOW + 6 * MIN
+    )
+    assert result.boost.active
+    assert result.boost.available
+    assert result.boost.blocker is BoostBlocker.NONE
+    # surplus 0.85 kW: the boost ends after the stop delay, available turns off
+    result = run_boost_cycles(
+        params, result.memory, 11, grid_kw=0.5, start=NOW + 21 * MIN
+    )
+    assert not result.boost.active
+    assert not result.boost.available
+    assert result.boost.blocker is BoostBlocker.LOW_SURPLUS
+    assert result.boost.start_delay_remaining is None
+
+
+def test_boost_availability_disabled() -> None:
+    state = make_state({"living": zone(), "kitchen": zone()}, grid_kw=-10.0)
+    result = decide(state, make_params(), running_memory())
+    assert not result.boost.available
+    assert result.boost.blocker is BoostBlocker.NONE
 
 
 def test_boost_end_uses_hysteresis_and_stop_delay() -> None:

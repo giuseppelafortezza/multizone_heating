@@ -7,6 +7,12 @@
           "on": "mdi:solar-power"
         }
       },
+      "boost_available": {
+        "default": "mdi:weather-sunny-off",
+        "state": {
+          "on": "mdi:weather-sunny"
+        }
+      },
       "natural_demand": {
         "default": "mdi:thermostat",
         "state": {

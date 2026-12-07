@@ -5,7 +5,10 @@ The controller is a :class:`DataUpdateCoordinator` whose data is the
 :class:`~.engine.Decisions`), read by the ``CoordinatorEntity`` entities.
 Every cycle:
 
-1. reads the configured entities and builds an :class:`EngineState`;
+1. reads the configured entities and builds an :class:`EngineState`; with a
+   grid sensor (PV boost, phase 5) also the grid exchange in kW, the time to
+   the next sunset (``sun.sun``) and the cloud coverage expected for the next
+   hour (``weather.get_forecasts``, cached for 15 minutes, never at night);
 2. calls the pure :func:`~.engine.decide`;
 3. if "Control active" is on, executes the commands (``switch.turn_on`` /
    ``switch.turn_off`` on the 1 Mini outputs, REQUIREMENTS 4.6); otherwise it
@@ -30,10 +33,12 @@ from homeassistant.components.climate import ATTR_CURRENT_TEMPERATURE
 from homeassistant.const import (
     ATTR_ENTITY_ID,
     ATTR_TEMPERATURE,
+    ATTR_UNIT_OF_MEASUREMENT,
     STATE_OFF,
     STATE_ON,
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
+    UnitOfPower,
     UnitOfTemperature,
 )
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, State, callback
@@ -41,6 +46,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_conversion import PowerConverter
 
 from .const import (
     CONF_ATTIC_CLIMATES,
@@ -54,6 +60,7 @@ from .const import (
     CONF_DELTA,
     CONF_ENGAGE_THRESHOLD,
     CONF_FILTER_TAU,
+    CONF_GRID_INVERT,
     CONF_GRID_SENSOR,
     CONF_HEAT_PUMP_POWER,
     CONF_INPUT,
@@ -85,15 +92,27 @@ from .const import (
     DEFAULT_ZONE_TMAX,
     DEFAULT_ZONE_TMIN,
     DOMAIN,
+    FORECAST_PERIOD_MINUTES,
     LOGGER,
     SUBENTRY_ATTIC,
     SUBENTRY_ZONE,
+    SUN_ATTR_NEXT_SETTING,
+    SUN_ENTITY,
+    SUN_STATE_BELOW_HORIZON,
+    WEATHER_ATTR_CLOUD_COVERAGE,
+    WEATHER_ATTR_FORECAST,
+    WEATHER_ATTR_FORECAST_TIME,
+    WEATHER_CACHE_MINUTES,
+    WEATHER_DOMAIN,
+    WEATHER_FORECAST_HOURLY,
+    WEATHER_SERVICE_GET_FORECASTS,
 )
 from .engine import (
     Anomaly,
     AnomalyType,
     AtticState,
-    CheckResult,
+    BoostBlocker,
+    BoostInfo,
     Command,
     Decisions,
     EngineMemory,
@@ -171,6 +190,8 @@ class ControllerConfig:
     attic: AtticConfig | None
     # None: no grid exchange sensor, PV boost disabled (REQUIREMENTS 10.2)
     grid_sensor: str | None
+    grid_invert: bool
+    weather: str | None
     params: EngineParams
 
 
@@ -207,6 +228,8 @@ def build_config(entry: MultizoneHeatingConfigEntry) -> ControllerConfig:
     def minutes(key: str, default: float) -> timedelta:
         return timedelta(minutes=float(options.get(key, default)))
 
+    grid_sensor: str | None = options.get(CONF_GRID_SENSOR) or None
+    weather: str | None = options.get(CONF_WEATHER) or None
     params = EngineParams(
         zones={zone_id: zone.params for zone_id, zone in zones.items()},
         min_run=minutes(CONF_MIN_RUN_MINUTES, DEFAULT_MIN_RUN_MINUTES),
@@ -219,8 +242,8 @@ def build_config(entry: MultizoneHeatingConfigEntry) -> ControllerConfig:
         heat_pump_power_kw=float(
             options.get(CONF_HEAT_PUMP_POWER, DEFAULT_HEAT_PUMP_POWER_KW)
         ),
-        # PV boost inputs (grid sensor, sun, weather) are read in phase 5
-        boost_enabled=False,
+        # Without a grid exchange sensor the PV boost is disabled (10.2)
+        boost_enabled=grid_sensor is not None,
         boost_threshold_kw=float(
             options.get(CONF_BOOST_THRESHOLD, DEFAULT_BOOST_THRESHOLD_KW)
         ),
@@ -235,7 +258,7 @@ def build_config(entry: MultizoneHeatingConfigEntry) -> ControllerConfig:
             CONF_BOOST_STOP_DELAY, DEFAULT_BOOST_STOP_DELAY_MINUTES
         ),
         use_sunset=bool(options.get(CONF_USE_SUNSET, DEFAULT_USE_SUNSET)),
-        use_weather=bool(options.get(CONF_WEATHER)),
+        use_weather=weather is not None,
         cloud_threshold=float(
             options.get(CONF_CLOUD_THRESHOLD, DEFAULT_CLOUD_THRESHOLD_PERCENT)
         ),
@@ -247,9 +270,69 @@ def build_config(entry: MultizoneHeatingConfigEntry) -> ControllerConfig:
         ),
         zones=zones,
         attic=attic,
-        grid_sensor=options.get(CONF_GRID_SENSOR) or None,
+        grid_sensor=grid_sensor,
+        grid_invert=bool(options.get(CONF_GRID_INVERT, False)),
+        weather=weather,
         params=params,
     )
+
+
+# ---------------------------------------------------------------------------
+# PV boost inputs (REQUIREMENTS 4.5, phase 5)
+# ---------------------------------------------------------------------------
+
+
+def next_hour_cloud_coverage(
+    forecast: list[Any], now: datetime, period: timedelta | None = None
+) -> float | None:
+    """Return the cloud coverage (%) expected for the next hour (10.11).
+
+    Every hourly forecast covers ``period`` (one hour) from its ``datetime``.
+    The result is the highest coverage among the forecasts overlapping
+    ``[now, now + 1 h)``, e.g. at 10:05 those of 10:00 and 11:00. ``None`` if
+    no overlapping forecast has a numeric ``cloud_coverage``.
+    """
+    period = period or timedelta(minutes=FORECAST_PERIOD_MINUTES)
+    end = now + timedelta(hours=1)
+    values: list[float] = []
+    for item in forecast:
+        if not isinstance(item, Mapping):
+            continue
+        raw_start = item.get(WEATHER_ATTR_FORECAST_TIME)
+        if isinstance(raw_start, datetime):
+            start: datetime | None = raw_start
+        elif isinstance(raw_start, str):
+            start = dt_util.parse_datetime(raw_start)
+        else:
+            start = None
+        if start is None:
+            continue
+        if start.tzinfo is None:  # naive: local time of Home Assistant
+            start = start.replace(tzinfo=dt_util.get_default_time_zone())
+        coverage = item.get(WEATHER_ATTR_CLOUD_COVERAGE)
+        if isinstance(coverage, bool) or not isinstance(coverage, int | float):
+            continue
+        if start < end and start + period > now:
+            values.append(float(coverage))
+    return max(values) if values else None
+
+
+def _kw(value: float | None) -> str:
+    """Format a power in kW for the log."""
+    return f"{value:.2f}" if value is not None else "-"
+
+
+def _minutes_text(value: timedelta | None) -> str:
+    """Format a duration in minutes for the log."""
+    return f"{value.total_seconds() / 60:.0f} min" if value is not None else "-"
+
+
+@dataclass(frozen=True, slots=True)
+class _SunReading:
+    """Result of reading ``sun.sun``."""
+
+    time_to_sunset: timedelta | None  # None: no data
+    night: bool | None  # None: unknown
 
 
 # ---------------------------------------------------------------------------
@@ -292,10 +375,15 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
         self._stopping = False
         self._unsub_started: CALLBACK_TYPE | None = None
         self._unsub_listener: CALLBACK_TYPE | None = None
+        # Weather forecast cache (REQUIREMENTS 4.5): (fetch time, forecast)
+        self._forecast: list[Any] | None = None
+        self._forecast_time: datetime | None = None
         # Log de-duplication
         self._active_anomalies: dict[str, Anomaly] = {}
         self._last_forced: dict[str, tuple[ForceReason, ...]] = {}
         self._last_state: SystemState | None = None
+        self._input_problems: dict[str, str] = {}  # boost input -> problem
+        self._boost_postponed: BoostBlocker | None = None
 
     # -- Lifecycle ----------------------------------------------------------
 
@@ -423,11 +511,13 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
         """Run one control cycle."""
         now = dt_util.utcnow()
         state = self._read_state(now)
+        if self.config.params.boost_enabled:
+            state = await self._async_read_boost_inputs(state)
         memory = self._restore_if_needed(state, now)
         decisions = decide(state, self.config.params, memory)
         self._memory = decisions.memory
         await self._async_apply(decisions.commands)
-        self._log_cycle(decisions)
+        self._log_cycle(state, decisions)
         await self._async_save_if_changed()
         return CycleData(state=state, decisions=decisions)
 
@@ -533,6 +623,151 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
             else None,
         )
 
+    # -- Reading: PV boost inputs (REQUIREMENTS 4.5) -------------------------
+
+    async def _async_read_boost_inputs(self, state: EngineState) -> EngineState:
+        """Add grid exchange, time to sunset and cloud coverage to the state."""
+        sun = self._read_sun(state.now)
+        return replace(
+            state,
+            grid_kw=self._read_grid(),
+            time_to_sunset=sun.time_to_sunset,
+            cloud_coverage=await self._async_read_clouds(state.now, sun.night),
+        )
+
+    def _report_input(self, key: str, problem: str | None) -> None:
+        """Log a boost input problem once (WARNING) and its resolution (INFO)."""
+        if problem is not None:
+            if self._input_problems.get(key) != problem:
+                LOGGER.warning("Boost input %s: %s", key, problem)
+            self._input_problems[key] = problem
+        elif (previous := self._input_problems.pop(key, None)) is not None:
+            LOGGER.info("Boost input %s available again (was: %s)", key, previous)
+
+    def _read_grid(self) -> float | None:
+        """Return the grid exchange in kW, positive = import (REQUIREMENTS 2).
+
+        Converted from the unit of the sensor and inverted if configured.
+        Unavailable or not numeric -> ``None`` (the engine reports the
+        ``grid_unavailable`` anomaly); a unit that is not a power -> ``None``
+        and a warning naming the unit.
+        """
+        sensor = self.config.grid_sensor
+        state = self._available(sensor)
+        if state is None:
+            return None
+        try:
+            value = float(state.state)
+        except ValueError:
+            return None
+        unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+        if unit not in PowerConverter.VALID_UNITS:
+            self._report_input(
+                "grid", f"{sensor} has unit {unit!r}, a power unit (W, kW) is needed"
+            )
+            return None
+        self._report_input("grid", None)
+        kw = PowerConverter.convert(value, unit, UnitOfPower.KILO_WATT)
+        return -kw if self.config.grid_invert else kw
+
+    def _read_sun(self, now: datetime) -> _SunReading:
+        """Return the time to the next sunset from ``sun.sun`` (10.12).
+
+        Below the horizon the time is zero, so the sunset check fails: with
+        only photovoltaics there is no boost at night (``next_setting`` would
+        be tomorrow's sunset). Missing ``sun.sun`` -> no data, check ignored.
+        """
+        sun = self._available(SUN_ENTITY)
+        if sun is None:
+            if self.config.params.use_sunset:
+                self._report_input(
+                    "sunset", f"{SUN_ENTITY} not available, sunset check ignored"
+                )
+            return _SunReading(time_to_sunset=None, night=None)
+        if sun.state == SUN_STATE_BELOW_HORIZON:
+            self._report_input("sunset", None)
+            return _SunReading(time_to_sunset=timedelta(0), night=True)
+        raw = sun.attributes.get(SUN_ATTR_NEXT_SETTING)
+        setting = dt_util.parse_datetime(raw) if isinstance(raw, str) else None
+        if setting is None or setting.tzinfo is None:
+            if self.config.params.use_sunset:
+                self._report_input(
+                    "sunset",
+                    f"{SUN_ENTITY} has no valid {SUN_ATTR_NEXT_SETTING}, "
+                    "sunset check ignored",
+                )
+            return _SunReading(time_to_sunset=None, night=False)
+        self._report_input("sunset", None)
+        return _SunReading(time_to_sunset=max(setting - now, timedelta(0)), night=False)
+
+    async def _async_read_clouds(
+        self, now: datetime, night: bool | None
+    ) -> float | None:
+        """Return the cloud coverage expected for the next hour (10.11).
+
+        The hourly forecast is fetched with ``weather.get_forecasts`` at most
+        once every 15 minutes and never at night. Errors, missing entity or
+        missing data -> ``None``: the engine ignores the check (4.5).
+        """
+        weather = self.config.weather
+        if weather is None or night:
+            return None
+        cache_valid = (
+            self._forecast_time is not None
+            and now - self._forecast_time < timedelta(minutes=WEATHER_CACHE_MINUTES)
+        )
+        if not cache_valid:
+            if self._available(weather) is None:
+                self._report_input(
+                    "clouds", f"{weather} not available, cloud check ignored"
+                )
+                return None
+            self._forecast = await self._async_fetch_forecast(weather)
+            self._forecast_time = now
+        if self._forecast is None:
+            return None  # fetch failed: already reported
+        coverage = next_hour_cloud_coverage(self._forecast, now)
+        if coverage is None:
+            self._report_input(
+                "clouds",
+                f"{weather} has no cloud coverage for the next hour, "
+                "cloud check ignored",
+            )
+        else:
+            self._report_input("clouds", None)
+        return coverage
+
+    async def _async_fetch_forecast(self, weather: str) -> list[Any] | None:
+        """Call ``weather.get_forecasts`` (hourly); ``None`` on error."""
+        try:
+            async with asyncio.timeout(SERVICE_CALL_TIMEOUT):
+                response = await self.hass.services.async_call(
+                    WEATHER_DOMAIN,
+                    WEATHER_SERVICE_GET_FORECASTS,
+                    {ATTR_ENTITY_ID: weather, "type": WEATHER_FORECAST_HOURLY},
+                    blocking=True,
+                    return_response=True,
+                )
+        except (HomeAssistantError, TimeoutError) as err:
+            self._report_input(
+                "clouds",
+                f"hourly forecast of {weather} not available "
+                f"({err or type(err).__name__}), cloud check ignored",
+            )
+            return None
+        result = response.get(weather) if isinstance(response, Mapping) else None
+        forecast = (
+            result.get(WEATHER_ATTR_FORECAST) if isinstance(result, Mapping) else None
+        )
+        if not isinstance(forecast, list):
+            self._report_input(
+                "clouds",
+                f"unexpected forecast response from {weather}, cloud check ignored",
+            )
+            return None
+        LOGGER.debug("Hourly forecast of %s: %d entries", weather, len(forecast))
+        return forecast
+
     # -- Actuation ----------------------------------------------------------
 
     async def _async_apply(self, commands: tuple[Command, ...]) -> None:
@@ -616,7 +851,7 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
             for zone_id, reasons in forced.items()
         )
 
-    def _log_cycle(self, decisions: Decisions) -> None:
+    def _log_cycle(self, state: EngineState, decisions: Decisions) -> None:
         """Log the cycle: DEBUG summary, INFO changes, WARNING anomalies."""
         forced = decisions.forced_zones
         LOGGER.debug(
@@ -639,11 +874,17 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
                 )
             elif event.type is EventType.PDC_STOPPED:
                 LOGGER.info("Heat pump stopped")
-            else:
+            elif event.type is EventType.BOOST_STARTED:
                 LOGGER.info(
-                    "%s: %s",
-                    event.type.value,
-                    ", ".join(self._zone_name(z) for z in event.zones) or "-",
+                    "Boost started: filtered surplus %s kW, zones: %s",
+                    _kw(decisions.boost.ema_kw),
+                    ", ".join(self._zone_name(z) for z in event.zones) or "none",
+                )
+            elif event.type is EventType.BOOST_ENDED:
+                LOGGER.info(
+                    "Boost ended: filtered surplus %s kW, zones were: %s",
+                    _kw(decisions.boost.ema_kw),
+                    ", ".join(self._zone_name(z) for z in event.zones) or "none",
                 )
 
         if forced != self._last_forced:
@@ -671,9 +912,46 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
                 LOGGER.info("Anomaly resolved: %s", self._describe_anomaly(anomaly))
         self._active_anomalies = current
 
-        for check, result in (
-            ("sunset", decisions.boost.sunset_check),
-            ("cloud coverage", decisions.boost.cloud_check),
-        ):
-            if result is CheckResult.NO_DATA:
-                LOGGER.info("Boost start: %s data missing, check ignored", check)
+        if decisions.boost.enabled:
+            self._log_boost(state, decisions.boost)
+
+    def _log_boost(self, state: EngineState, boost: BoostInfo) -> None:
+        """DEBUG boost details; INFO when a failed check postpones the start.
+
+        Missing sunset or cloud data (check ignored) is logged by
+        :meth:`_report_input` when it appears and when it is resolved.
+        """
+        memory = self._memory
+        LOGGER.debug(
+            "Boost: %s, surplus %s kW, filtered %s kW, available %s (%s), "
+            "sunset %s, clouds %s, start delay left %s, stop timer since %s",
+            "active" if boost.active else "inactive",
+            _kw(boost.surplus_kw),
+            _kw(boost.ema_kw),
+            boost.available,
+            boost.blocker.value,
+            boost.sunset_check.value,
+            boost.cloud_check.value,
+            boost.start_delay_remaining,
+            memory.below_since if memory is not None else None,
+        )
+        postponed = (
+            boost.blocker
+            if boost.start_delay_remaining == timedelta(0)
+            and boost.blocker in (BoostBlocker.SUNSET, BoostBlocker.CLOUDS)
+            else None
+        )
+        if postponed is not None and postponed != self._boost_postponed:
+            params = self.config.params
+            if postponed is BoostBlocker.SUNSET:
+                detail = (
+                    f"sunset in {_minutes_text(state.time_to_sunset)} "
+                    f"< minimum run {_minutes_text(params.min_run)}"
+                )
+            else:
+                detail = (
+                    f"clouds {state.cloud_coverage:.0f} % "
+                    f"> {params.cloud_threshold:.0f} %"
+                )
+            LOGGER.info("Boost start postponed with the heat pump off: %s", detail)
+        self._boost_postponed = postponed
