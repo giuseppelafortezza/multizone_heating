@@ -8,8 +8,8 @@
 | 3 | `controller.py` | ✅ Completata (commit `67c6385`) |
 | 4 | Entità | ✅ Completata (commit `ef01f71`) |
 | 5 | Boost | ✅ Completata (commit `d0e5ee7`) |
-| 6 | `estimator.py` + storage + diagnostica + test | ✅ Completata — in attesa di approvazione |
-| 7 | Notifiche e log | ⏳ Da fare |
+| 6 | `estimator.py` + storage + diagnostica + test | ✅ Completata (commit `1d2ab9a`) |
+| 7 | Notifiche e log | ✅ Completata — in attesa di approvazione |
 | 8 | Revisione, README, checklist | ⏳ Da fare |
 
 ---
@@ -349,3 +349,78 @@
 7. **Anomalia "non si scalda" dopo un riavvio**: se HA riparte con una zona già in riscaldamento, quell'accensione non viene misurata (10.15) e quindi l'anomalia non può scattare fino all'accensione successiva.
 8. **Sensori che si aggiornano di rado**: se un termostato pubblica la temperatura solo ogni pochi minuti, la mediana e i 3 cicli di conferma si basano su valori ripetuti; il tempo morto può risultare più lungo di qualche minuto. Da verificare con i WT410 e gli AirLeaf reali (Fase 8).
 9. Tre test della Fase 3 in `tests/test_controller.py` aggiungono la voce di configurazione due volte e HA scrive un ERROR "An entry with the id … already exists" nel log (i test passano). Non toccati in questa fase: da sistemare in Fase 8.
+
+---
+
+## Fase 7 — Notifiche e log
+
+### Fatto
+- `notify.py` (nuovo, classe `Notifier`; non è una piattaforma notify):
+  - Destinatari (10.4): una chiamata `notify.<servizio>` per ogni servizio legacy (`message`, `title`) e una sola `notify.send_message` con tutte le entità (`entity_id` lista). Ogni chiamata ha un timeout di 10 s; un errore (`HomeAssistantError`, timeout, dati non validi) dà un ERROR e non ferma gli altri destinatari.
+  - L'invio gira in un task in background della voce (`entry.async_create_background_task`): il ciclo non aspetta le notifiche.
+  - Si invia solo con lo switch "Notifiche" e lo switch della categoria accesi. Senza destinatari c'è solo un DEBUG con il testo che sarebbe partito.
+  - Testi: sezione `common` delle traduzioni nella lingua di HA (`async_get_translations`, inglese come riserva), virgola decimale in italiano. Il nome dello stato viene dalle traduzioni del sensore `system_state`.
+  - **Boost**: una notifica all'inizio e una alla fine, con il surplus filtrato e le zone (o "nessuna").
+  - **Anomalie**: le anomalie da notificare nello stesso ciclo finiscono in un solo messaggio, una riga ciascuna. Ogni tipo ha il suo testo:
+    - entità non disponibili della zona (climate, ingresso, uscita);
+    - Attuatore valvole, finecorsa della mansarda o sensore di rete non disponibili;
+    - tutte le zone escluse;
+    - stato del Text 200;
+    - temperatura e soglia per Tmin e Tmax;
+    - causa tradotta del tempo minimo non rispettato;
+    - limite in minuti per la zona che non si scalda (`no_heat_timeout` dello stimatore).
+
+    Per casi imprevisti c'è un testo generico.
+  - **Stato sistema**: a ogni cambio, "da X a Y".
+  - Persistenza: l'ora dell'ultimo invio di ogni anomalia e l'ultimo stato visto, nello `Store` sotto `notifications`.
+- `controller.py`:
+  - crea il `Notifier` e gli passa ogni ciclo (`CycleData` completo, anche con Controllo attivo spento: requisito 1);
+  - carica e salva i dati delle notifiche;
+  - nuova riga DEBUG per zona a ogni ciclo: T, SP, R, D, forzata con ragioni, esclusa, a Tmax.
+- `storage.py`: chiave facoltativa `notifications`, versione invariata 1.
+- `const.py`: costanti notify come stringhe (dominio, `send_message`, `message`, `title`, timeout).
+- `strings.json`, `translations/en.json`, `translations/it.json`: sezione `common` con 23 testi (titoli, boost, cambio di stato, 11 anomalie, 5 cause del tempo minimo).
+- Test, `tests/test_notify.py` (nuovo, 11 test):
+  - anomalie raggruppate in italiano verso entrambi i tipi di destinatario;
+  - intervallo di ripetizione: anomalia che sparisce e ricompare, ricarica, promemoria dopo 30 min, dati nello `Store`;
+  - switch generale e di categoria, con l'anomalia notificata appena lo switch si riaccende;
+  - cambio di stato, senza notifica al primo ciclo, dopo una ricarica o con lo switch spento;
+  - inizio e fine boost in italiano;
+  - tempo minimo non rispettato con la causa;
+  - zona che non si scalda;
+  - azione in errore senza blocco degli altri destinatari;
+  - nessun destinatario configurato;
+  - dati salvati non validi;
+  - formato dei numeri.
+
+### Verifiche
+- `.venv/bin/ruff check .` → pulito; `.venv/bin/ruff format --check .` → pulito.
+- `.venv/bin/pytest` → **150 passed**. Nei log dei test non ci sono avvisi di testi mancanti o non validi; gli unici WARNING ed ERROR sono quelli provocati di proposito.
+- Righe DEBUG controllate con `log_level=DEBUG` (dettaglio per zona, "Notification sent", "suppressed").
+- API verificate nel codice di HA 2026.10.4 installato, coerenti con la documentazione attuale:
+  - `async_get_translations` (categoria `common`, riserva in inglese);
+  - `ConfigEntry.async_create_background_task` (task annullati allo scaricamento);
+  - `notify.send_message` con `message` e `title`.
+
+### Decisioni prese (da confermare: non ho ricevuto risposta alle 4 domande del piano)
+Ho applicato le proposte del piano. Per questo **non le ho aggiunte a REQUIREMENTS §10**: lo farò dopo la tua conferma.
+1. **Ripetizione (opzione A)**: notifica quando l'anomalia compare, poi un promemoria ogni intervallo finché resta attiva. La stessa anomalia (tipo + zona) non parte mai due volte nello stesso intervallo, anche se sparisce e ricompare. Con gli switch spenti l'anomalia non conta come inviata, quindi parte appena lo switch si riaccende.
+2. **Anomalia risolta**: nessuna notifica, solo INFO nel log (già presente).
+3. **Stato dopo un riavvio o una ricarica**: notifica solo se lo stato è diverso dall'ultimo salvato; al primo avvio assoluto non c'è notifica. Lo stato viene registrato anche con lo switch spento, quindi i cambi avvenuti a switch spento non vengono recuperati dopo.
+4. **Stato `ERRORE`**: partono due notifiche, il cambio di stato e l'anomalia che lo causa.
+- "Tempo minimo non rispettato" ha una sola chiave senza zona, quindi segue lo stesso intervallo.
+
+### Cosa resta
+- Fase 8: revisione, README IT/EN, checklist di messa in servizio.
+
+### Problemi aperti
+1. Segnaposto `OWNER` (Fase 0, punto 1) ancora da sostituire prima del primo push.
+2. Test su HA 2026.10.4 invece di 2026.12 (Fase 1, punto 2).
+3. Azione HACS dopo il Marketplace (Fase 0, punto 3): da controllare al primo push.
+4. Attuatore valvole non disponibile all'avvio (Fase 3, punto 4): da valutare in Fase 8.
+5. hassfest (Fase 4, punto 5): da controllare al primo push, ora anche per la sezione `common` con segnaposto `{...}`.
+6. Sensore di rete con aggiornamenti rari (Fase 5, punto 6) e sensori di temperatura lenti (Fase 6, punto 8): da verificare in Fase 8.
+7. Anomalia "non si scalda" dopo un riavvio (Fase 6, punto 7).
+8. Test della Fase 3 con l'ERROR "already exists" (Fase 6, punto 9): da sistemare in Fase 8.
+9. **Notifica persa durante una ricarica**: il task di invio è legato alla voce e viene annullato se l'integrazione si ricarica (modifica della configurazione) o HA si ferma proprio durante l'invio. L'anomalia risulta già inviata, quindi torna solo con il promemoria successivo. Caso raro; da valutare in Fase 8.
+10. **Descrizione dell'intervallo** nel config flow ("Minimum time before the same anomaly is notified again"): è corretta per l'opzione A. Se scegli l'opzione B va aggiornata.

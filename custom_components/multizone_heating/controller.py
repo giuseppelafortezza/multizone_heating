@@ -15,9 +15,13 @@ Every cycle:
    only logs them ("would have done");
 4. feeds the :class:`~.estimator.Estimator` with one sample per zone and per
    AirLeaf thermostat (REQUIREMENTS 5, phase 6);
-5. logs events, anomalies (also "forced zone not heating") and changes;
-6. persists the run state and the estimator daily aggregates when they
-   change (REQUIREMENTS 4.2, 5, 10.10).
+5. logs events, anomalies (also "forced zone not heating") and changes, plus
+   one DEBUG line per zone with the inputs and the decision;
+6. hands the cycle to the :class:`~.notify.Notifier` (boost, anomalies,
+   system state; REQUIREMENTS 7, phase 7);
+7. persists the run state, the estimator daily aggregates and the
+   notification de-duplication data when they change (REQUIREMENTS 4.2, 5,
+   7, 10.10).
 
 The loop starts once Home Assistant has started, so that the Shelly and Tuya
 entities are already loaded. The run state is restored on the first cycle in
@@ -29,7 +33,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, override
 
 from homeassistant.components.climate import (
@@ -141,11 +145,13 @@ from .estimator import (
     Quantity,
     Sample,
 )
+from .notify import Notifier
 from .storage import (
     DEFAULT_SWITCHES,
     KEY_CONTROL_ACTIVE,
     KEY_ENGINE,
     KEY_ESTIMATOR,
+    KEY_NOTIFICATIONS,
     KEY_SWITCHES,
     MultizoneHeatingStore,
     parse_switches,
@@ -411,6 +417,10 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
         # Estimator (REQUIREMENTS 5): only the daily aggregates are persisted
         self._estimator = Estimator()
         self._temp_steps: dict[str, float | None] = {}  # climate -> step (log)
+        # Notifications (REQUIREMENTS 7, phase 7)
+        self._notifier = Notifier(
+            hass, entry, self.config, self.switch_on, self._no_heat_timeout
+        )
         # Log de-duplication
         self._active_anomalies: dict[str, Anomaly] = {}
         self._last_forced: dict[str, tuple[ForceReason, ...]] = {}
@@ -430,6 +440,7 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
         self._estimator = Estimator.from_dict(stored.get(KEY_ESTIMATOR))
         # Zones or AirLeaf removed from the configuration: forget their data
         self._estimator.retain(self.estimator_subjects)
+        self._notifier.restore(stored.get(KEY_NOTIFICATIONS))
         self._last_saved = stored or None
         LOGGER.debug(
             "Loaded stored data: control active=%s, switches=%s, run state=%s",
@@ -556,8 +567,7 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
         estimation = self._estimator.update(self._estimator_samples(state, decisions))
         self._log_cycle(state, decisions, estimation.anomalies)
         self._log_estimation(estimation)
-        await self._async_save_if_changed()
-        return CycleData(
+        cycle = CycleData(
             state=state,
             decisions=decisions,
             estimates={
@@ -566,6 +576,9 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
             },
             estimator_anomalies=estimation.anomalies,
         )
+        await self._notifier.async_process(cycle)
+        await self._async_save_if_changed()
+        return cycle
 
     # -- Estimator (REQUIREMENTS 5) -----------------------------------------
 
@@ -627,6 +640,10 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
             step,
             self._estimator.step,
         )
+
+    def _no_heat_timeout(self, subject: str, today: date) -> timedelta:
+        """Return the "forced zone not heating" limit of a zone (notifications)."""
+        return self._estimator.no_heat_timeout(subject, today)
 
     def _subject_name(self, subject: str) -> str:
         """Return the zone name, or the AirLeaf climate entity id."""
@@ -950,6 +967,7 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
             KEY_CONTROL_ACTIVE: self._control_active,
             KEY_SWITCHES: dict(self._switches),
             KEY_ESTIMATOR: self._estimator.as_dict(),
+            KEY_NOTIFICATIONS: self._notifier.as_dict(),
         }
 
     async def _async_save_if_changed(self) -> None:
@@ -1010,6 +1028,23 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
             ", ".join(self._describe_command(c) for c in decisions.commands) or "none",
             len(decisions.anomalies),
         )
+        for zone_id, zone in self.config.zones.items():
+            reading = state.zones.get(zone_id)
+            decision = decisions.zones.get(zone_id)
+            if reading is None or decision is None:
+                continue
+            LOGGER.debug(
+                "%s: T %s, SP %s, R %s, D %s, forced %s (%s), excluded %s, at Tmax %s",
+                zone.name,
+                reading.temperature,
+                reading.setpoint,
+                reading.request,
+                f"{decision.distance:.2f}" if decision.distance is not None else "-",
+                decision.forced,
+                "+".join(r.value for r in decision.reasons) or "none",
+                decision.excluded,
+                decision.blocked_by_tmax,
+            )
 
         for event in decisions.events:
             if event.type is EventType.PDC_STARTED:

@@ -14,10 +14,15 @@ Layout of the stored data (version 1)::
         "estimator": {            # daily aggregates, last 7 days (REQUIREMENTS 5)
             "<subject>": {"<quantity>": {"YYYY-MM-DD": [sum, count]}},
         },
+        "notifications": {        # notification de-duplication (REQUIREMENTS 7)
+            "sent": {"<anomaly key>": "ISO datetime"},  # last notified
+            "state": str | None,  # last system state seen by the notifier
+        },
     }
 
 Subjects are the zone subentry ids and the AirLeaf climate entity ids. The
-"estimator" key is optional (added in phase 6), so the version stays 1.
+"estimator" (phase 6) and "notifications" (phase 7) keys are optional, so the
+version stays 1.
 """
 
 from __future__ import annotations
@@ -36,6 +41,7 @@ KEY_ENGINE = "engine"
 KEY_CONTROL_ACTIVE = "control_active"
 KEY_SWITCHES = "switches"
 KEY_ESTIMATOR = "estimator"
+KEY_NOTIFICATIONS = "notifications"
 
 # Notification switches (REQUIREMENTS 7): general switch and one per category
 SWITCH_NOTIFICATIONS = "notifications"

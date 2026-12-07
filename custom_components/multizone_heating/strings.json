@@ -267,6 +267,31 @@
       }
     }
   },
+  "common": {
+    "title_anomaly": "Heating anomaly",
+    "title_boost": "PV boost",
+    "title_system_state": "Heating state",
+    "boost_started": "Boost started: filtered surplus {surplus} kW. Zones: {zones}.",
+    "boost_ended": "Boost ended: filtered surplus {surplus} kW. Zones involved: {zones}.",
+    "no_zones": "none",
+    "system_state_changed": "System state changed from {previous} to {state}.",
+    "anomaly_valve_actuator_unavailable": "Valve actuator {entity} unavailable: the heat pump state is unknown.",
+    "anomaly_zone_unavailable": "{zone}: entities unavailable ({entities}), the zone is excluded.",
+    "anomaly_all_zones_unavailable": "All zones are unavailable: no zone can be forced.",
+    "anomaly_attic_unavailable": "{zone}: demand limit switch {entity} unavailable.",
+    "anomaly_grid_unavailable": "Grid exchange sensor {entity} unavailable: the PV boost cannot run.",
+    "anomaly_valve_fault": "{zone}: valve status \"{status}\".",
+    "anomaly_low_temperature": "{zone}: temperature {temperature} °C below the minimum of {tmin} °C.",
+    "anomaly_tmax_reached": "{zone}: temperature {temperature} °C at or above the maximum of {tmax} °C, the zone is not forced.",
+    "anomaly_min_run_not_respected": "The heat pump stopped before the minimum run time: {cause}.",
+    "anomaly_zone_not_heating": "{zone}: forced with the valve open and the heat pump on, but the temperature has not risen within {minutes} min.",
+    "anomaly_generic": "{zone}: anomaly {anomaly} ({detail}).",
+    "min_run_cause_control_inactive": "control inactive, the zones are not forced",
+    "min_run_cause_attic_only": "run caused only by the attic",
+    "min_run_cause_zones_unavailable": "zones unavailable",
+    "min_run_cause_zones_at_tmax": "zones at the maximum temperature",
+    "min_run_cause_unknown": "unknown cause"
+  },
   "entity": {
     "binary_sensor": {
       "boost_active": {

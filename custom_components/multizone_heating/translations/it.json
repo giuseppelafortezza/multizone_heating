@@ -267,6 +267,31 @@
       }
     }
   },
+  "common": {
+    "title_anomaly": "Anomalia riscaldamento",
+    "title_boost": "Boost fotovoltaico",
+    "title_system_state": "Stato riscaldamento",
+    "boost_started": "Boost avviato: surplus filtrato {surplus} kW. Zone: {zones}.",
+    "boost_ended": "Boost terminato: surplus filtrato {surplus} kW. Zone coinvolte: {zones}.",
+    "no_zones": "nessuna",
+    "system_state_changed": "Stato del sistema cambiato da {previous} a {state}.",
+    "anomaly_valve_actuator_unavailable": "Attuatore valvole {entity} non disponibile: stato della pompa di calore sconosciuto.",
+    "anomaly_zone_unavailable": "{zone}: entità non disponibili ({entities}), la zona è esclusa.",
+    "anomaly_all_zones_unavailable": "Nessuna zona è disponibile: non si può forzare alcuna zona.",
+    "anomaly_attic_unavailable": "{zone}: finecorsa della richiesta {entity} non disponibile.",
+    "anomaly_grid_unavailable": "Sensore di scambio con la rete {entity} non disponibile: il boost fotovoltaico non può partire.",
+    "anomaly_valve_fault": "{zone}: stato valvola \"{status}\".",
+    "anomaly_low_temperature": "{zone}: temperatura {temperature} °C sotto la minima di {tmin} °C.",
+    "anomaly_tmax_reached": "{zone}: temperatura {temperature} °C pari o superiore alla massima di {tmax} °C, la zona non viene forzata.",
+    "anomaly_min_run_not_respected": "La pompa di calore si è spenta prima del tempo minimo: {cause}.",
+    "anomaly_zone_not_heating": "{zone}: forzata con valvola aperta e pompa di calore accesa, ma la temperatura non è salita entro {minutes} min.",
+    "anomaly_generic": "{zone}: anomalia {anomaly} ({detail}).",
+    "min_run_cause_control_inactive": "controllo disattivo, le zone non vengono forzate",
+    "min_run_cause_attic_only": "accensione dovuta solo alla mansarda",
+    "min_run_cause_zones_unavailable": "zone non disponibili",
+    "min_run_cause_zones_at_tmax": "zone alla temperatura massima",
+    "min_run_cause_unknown": "causa sconosciuta"
+  },
   "entity": {
     "binary_sensor": {
       "boost_active": {

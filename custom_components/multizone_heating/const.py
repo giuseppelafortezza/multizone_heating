@@ -109,8 +109,15 @@ DEFAULT_NO_HEAT_TIMEOUT_MINUTES: Final = 60
 # Text 200 valve status written by TA1: these keywords mean a fault
 VALVE_FAULT_KEYWORDS: Final = ("GUASTO", "ERRORE")
 
-# Notifications (REQUIREMENTS section 6)
+# Notifications (REQUIREMENTS sections 6, 7, 10.4)
 DEFAULT_NOTIFY_REPEAT_MINUTES: Final = 30
+# Plain strings like sun/weather: the notify actions are called by name
+NOTIFY_DOMAIN: Final = "notify"
+NOTIFY_SERVICE_SEND_MESSAGE: Final = "send_message"
+NOTIFY_ATTR_MESSAGE: Final = "message"
+NOTIFY_ATTR_TITLE: Final = "title"
+# Upper bound for one notify call (mobile_app goes through the cloud)
+NOTIFY_CALL_TIMEOUT: Final = 10.0  # s
 
 # Input ranges for the UI (min, max, step)
 # Max 120 s: well below the >3 min valve closing time (REQUIREMENTS 10.8)
