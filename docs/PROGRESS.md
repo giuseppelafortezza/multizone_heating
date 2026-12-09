@@ -659,3 +659,35 @@ Segnalazioni dell'utente in modalità osservazione (Controllo attivo spento): su
 
 #### Problemi aperti
 - Invariati rispetto alla Fase 11.
+
+### 12B — Setpoint applicato
+
+#### Fatto
+- `sensor.py`: funzione `applied_setpoint` (valore e sorgente) e sensore di zona **"Setpoint applicato"** (`applied_setpoint`, °C, `temperature`, `measurement`) con attributo `source` (`thermostat` / `boost`). Le descrizioni dei sensori di zona ricevono anche i `ZoneParams` della zona (serve `tboost`).
+- `entity.py`: `OBJECT_IDS["applied_setpoint"]` → `sensor.multizone_heating_zone_<zona>_applied_setpoint`.
+- `icons.json` (`mdi:thermostat-auto`), `strings.json`, `translations/en.json`, `translations/it.json` (nome, attributo e i due valori).
+- `dashboard.py`: tile "Setpoint applicato" subito dopo la temperatura attuale, con `state_content: [state, source]` (valore e sorgente nella stessa card); `tile()` accetta `state_content`.
+- `README.md`, `README.it.md`: tabella delle entità di zona e contenuto della dashboard.
+- `docs/REQUIREMENTS.md`: chiarimento 10.33.
+- Test:
+  - `tests/test_entities.py`: `test_applied_setpoint_thermostat_or_boost` (9 casi: nessuna forzatura, aggregazione, tempo minimo, boost, boost + tempo minimo, Tboost sotto o uguale al setpoint, setpoint non noto), `test_applied_setpoint_source_translated` (strings/en/it); valore e sorgente di una zona aggregata; nuova chiave di zona.
+  - `tests/test_boost.py`: nel percorso completo del boost (Controllo attivo spento) la zona in boost mostra 24 °C `boost`, l'altra 21 °C `thermostat`; a boost finito (tempo minimo) di nuovo 21 °C `thermostat`.
+  - `tests/test_dashboard.py`: tile con `state_content`, indici delle card spostati, nome in italiano.
+
+#### Verifiche
+- `.venv/bin/ruff check .` → pulito; `.venv/bin/ruff format --check .` → pulito.
+- `.venv/bin/pytest` → **173 passed** (163 + 10 nuovi).
+- Documentazione attuale della tile card (home-assistant.io, versione 2026.12.1): `state_content` accetta `state`, `last_changed`, `last_updated` o un attributo, come stringa o lista.
+
+#### Decisioni prese
+- **Solo due sorgenti** (risposta 2): con aggregazione o tempo minimo la zona va verso il setpoint del termostato, e la ragione è già nel sensore "Ragione forzatura".
+- **Boost sotto il setpoint**: se `Tboost ≤ SP` la sorgente resta `thermostat`, perché il termostato continua a chiamare fino al suo setpoint e mostrare `Tboost` darebbe un valore più basso di quello reale.
+- **Zona non forzata**: mostra il setpoint del termostato (non `unknown`); `unknown` solo se il setpoint non è leggibile.
+- **Icona fissa**: `icons.json` cambia icona solo in base allo stato, non agli attributi.
+
+#### Cosa resta
+- Commit 12B (utente), poi 12C (diagnostica dello stimatore), infine la versione 0.1.3.
+- Dopo l'aggiornamento: rigenerare la dashboard con l'azione e controllare che la tile mostri la sorgente tradotta (la documentazione non dice se il frontend traduce i valori degli attributi in `state_content`).
+
+#### Problemi aperti
+- Invariati rispetto alla Fase 11.

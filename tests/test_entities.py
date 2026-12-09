@@ -24,8 +24,18 @@ from custom_components.multizone_heating.const import (
     DOMAIN,
     SUBENTRY_ZONE,
 )
-from custom_components.multizone_heating.engine import AnomalyType, ForceReason
-from custom_components.multizone_heating.sensor import REASON_STATES, reason_state
+from custom_components.multizone_heating.engine import (
+    AnomalyType,
+    ForceReason,
+    ZoneDecision,
+    ZoneParams,
+    ZoneState,
+)
+from custom_components.multizone_heating.sensor import (
+    REASON_STATES,
+    applied_setpoint,
+    reason_state,
+)
 from custom_components.multizone_heating.storage import storage_key
 
 from .conftest import BASE_OPTIONS, VALVE_ACTUATOR, attic_input, zone_input
@@ -53,6 +63,7 @@ ZONE_KEYS = {
     ("sensor", "force_reason"),
     ("sensor", "current_temperature"),
     ("sensor", "setpoint"),
+    ("sensor", "applied_setpoint"),
     ("sensor", "setpoint_distance"),
     ("binary_sensor", "natural_demand"),
     ("binary_sensor", "forced"),
@@ -151,6 +162,59 @@ def test_reason_state_combines_base_reasons_in_fixed_order() -> None:
     assert set(translated) == set(REASON_STATES)
     icons = json.loads((COMPONENT_DIR / "icons.json").read_text())
     assert set(icons["entity"]["sensor"]["force_reason"]["state"]) <= set(REASON_STATES)
+
+
+# ---------------------------------------------------------------------------
+# Applied setpoint (10.33)
+# ---------------------------------------------------------------------------
+
+
+def forced(*reasons: ForceReason) -> ZoneDecision:
+    return ZoneDecision(forced=bool(reasons), reasons=reasons)
+
+
+@pytest.mark.parametrize(
+    ("decision", "setpoint", "expected"),
+    [
+        # Not forced, aggregation, minimum run time: the thermostat setpoint
+        (forced(), 21.0, (21.0, "thermostat")),
+        (forced(ForceReason.AGGREGATION), 21.0, (21.0, "thermostat")),
+        (forced(ForceReason.MIN_RUN), 21.0, (21.0, "thermostat")),
+        # Boost (alone or with other reasons): the boost temperature
+        (forced(ForceReason.BOOST), 21.0, (24.0, "boost")),
+        (
+            forced(ForceReason.MIN_RUN, ForceReason.BOOST),
+            21.0,
+            (24.0, "boost"),
+        ),
+        # Boost below the thermostat setpoint: the thermostat still leads
+        (forced(ForceReason.BOOST), 24.5, (24.5, "thermostat")),
+        (forced(ForceReason.BOOST), 24.0, (24.0, "thermostat")),
+        # Setpoint unknown: boost temperature in boost, else unknown
+        (forced(ForceReason.BOOST), None, (24.0, "boost")),
+        (forced(), None, (None, "thermostat")),
+    ],
+)
+def test_applied_setpoint_thermostat_or_boost(
+    decision: ZoneDecision,
+    setpoint: float | None,
+    expected: tuple[float | None, str],
+) -> None:
+    """Boost temperature only when boosting above the thermostat setpoint."""
+    reading = ZoneState(temperature=20.0, setpoint=setpoint)
+    assert applied_setpoint(decision, reading, ZoneParams(tboost=24.0)) == expected
+
+
+def test_applied_setpoint_source_translated() -> None:
+    """Every source is translated in English and Italian."""
+    for path in (
+        COMPONENT_DIR / "strings.json",
+        COMPONENT_DIR / "translations" / "en.json",
+        COMPONENT_DIR / "translations" / "it.json",
+    ):
+        sensor = json.loads(path.read_text())["entity"]["sensor"]
+        source = sensor["applied_setpoint"]["state_attributes"]["source"]
+        assert set(source["state"]) == {"thermostat", "boost"}, path
 
 
 # ---------------------------------------------------------------------------
@@ -323,6 +387,12 @@ async def test_states_follow_the_cycle(
     # Temperature - setpoint (10.25): 19.0 - 21.0
     assert float(state(hass, distance2).state) == pytest.approx(-2.0)
     assert state(hass, distance2).attributes["unit_of_measurement"] == "°C"
+    # Aggregation heats towards the thermostat setpoint (10.33)
+    applied2 = state(hass, zone_entity(hass, entry, 2, "sensor", "applied_setpoint"))
+    assert float(applied2.state) == pytest.approx(21.0)
+    assert applied2.attributes["source"] == "thermostat"
+    assert applied2.attributes["unit_of_measurement"] == "°C"
+    assert applied2.attributes["device_class"] == "temperature"
 
     system = state(hass, global_id(hass, entry, "sensor", "system_state"))
     assert system.state == "aggregation"

@@ -440,6 +440,18 @@
       "setpoint": {
         "name": "Setpoint"
       },
+      "applied_setpoint": {
+        "name": "Applied setpoint",
+        "state_attributes": {
+          "source": {
+            "name": "Source",
+            "state": {
+              "thermostat": "Thermostat",
+              "boost": "Boost"
+            }
+          }
+        }
+      },
       "setpoint_distance": {
         "name": "Distance from setpoint"
       },

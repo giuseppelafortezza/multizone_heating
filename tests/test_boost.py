@@ -408,6 +408,16 @@ def global_entity(hass: HomeAssistant, entry: MockConfigEntry, platform: str, ke
     return result
 
 
+def applied_setpoint_entity(
+    hass: HomeAssistant, entry: MockConfigEntry, index: int
+) -> str:
+    result = er.async_get(hass).async_get_entity_id(
+        "sensor", DOMAIN, f"{zone_id(entry, index)}_applied_setpoint"
+    )
+    assert result is not None, index
+    return result
+
+
 async def test_boost_start_and_end_with_entities(
     hass: HomeAssistant,
     hass_storage: dict[str, Any],
@@ -468,6 +478,14 @@ async def test_boost_start_and_end_with_entities(
     decisions = controller.data.decisions
     assert decisions.zones[zone_id(entry, 1)].reasons == (ForceReason.BOOST,)
     assert decisions.system_state.value == "boost"
+    # Applied setpoint, also with Control active off (10.33): zone 1 heats
+    # towards Tboost, zone 2 (above Tboost, not boosted) its thermostat
+    applied1 = hass.states.get(applied_setpoint_entity(hass, entry, 1))
+    assert float(applied1.state) == pytest.approx(24.0)
+    assert applied1.attributes["source"] == "boost"
+    applied2 = hass.states.get(applied_setpoint_entity(hass, entry, 2))
+    assert float(applied2.state) == pytest.approx(21.0)
+    assert applied2.attributes["source"] == "thermostat"
     assert "Boost started: filtered surplus" in caplog.text
     assert "zones: Zone 1" in caplog.text
 
@@ -491,6 +509,10 @@ async def test_boost_start_and_end_with_entities(
     assert ForceReason.MIN_RUN in (
         controller.data.decisions.zones[zone_id(entry, 1)].reasons
     )
+    # Boost over: back to the thermostat setpoint
+    applied1 = hass.states.get(applied_setpoint_entity(hass, entry, 1))
+    assert float(applied1.state) == pytest.approx(21.0)
+    assert applied1.attributes["source"] == "thermostat"
 
 
 @pytest.mark.parametrize(

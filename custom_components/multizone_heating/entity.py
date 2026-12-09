@@ -68,6 +68,7 @@ OBJECT_IDS: Final[dict[str, str]] = {
     "force_reason": "forcing_reason",
     "current_temperature": "current_temperature",
     "setpoint": "setpoint",
+    "applied_setpoint": "applied_setpoint",
     "setpoint_distance": "distance_from_setpoint",
     "natural_demand": "natural_demand",
     "forced": "forced",

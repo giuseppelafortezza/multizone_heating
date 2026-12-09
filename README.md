@@ -228,6 +228,7 @@ Entity ids start with `multizone_heating_zone_<zone>_`, for example
 | Forcing reason | `sensor…_forcing_reason` | `None`, `Aggregation`, `Minimum run time`, `Boost` or their combinations. |
 | Current temperature | `sensor…_current_temperature` | °C. The thermostat temperature read in the last cycle. |
 | Setpoint | `sensor…_setpoint` | °C. The thermostat setpoint read in the last cycle. |
+| Applied setpoint | `sensor…_applied_setpoint` | °C. The temperature the zone heats towards: the boost temperature while the zone is in boost (if above the thermostat setpoint), otherwise the thermostat setpoint. Attribute `source`: `thermostat` or `boost`. Also computed with Control active off (what would be applied). |
 | Distance from setpoint | `sensor…_distance_from_setpoint` | °C. Temperature − setpoint: negative below the setpoint, positive above it. |
 | Dead time | `sensor…_dead_time` | min, diagnostic. 7-day mean. |
 | Heating rate | `sensor…_heating_rate` | °C/h, diagnostic. 7-day mean. |
@@ -272,7 +273,8 @@ gauge, entities) and contains:
   run time remaining, starts today;
 - **Photovoltaics** (only with a grid sensor): filtered surplus, boost
   active, boost available, blocked by, start delay remaining, zones in boost;
-- **one section per zone**: current temperature; distance from the setpoint
+- **one section per zone**: current temperature; applied setpoint with its
+  source (thermostat or boost); distance from the setpoint
   as a gauge from −3 to +3 °C (blue below, green between the engage and
   release thresholds you configured, red above); setpoint, natural demand,
   forced, forcing reason, valve open; the 7-day estimates;

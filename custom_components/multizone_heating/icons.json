@@ -74,6 +74,9 @@
       "setpoint": {
         "default": "mdi:thermometer-check"
       },
+      "applied_setpoint": {
+        "default": "mdi:thermostat-auto"
+      },
       "setpoint_distance": {
         "default": "mdi:thermometer-lines"
       },

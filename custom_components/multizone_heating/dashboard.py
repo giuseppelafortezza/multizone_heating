@@ -9,7 +9,8 @@ with renamed entities. It contains only what exists:
 * System: state, "Control active" (toggle), heat pump on, minimum run time
   remaining, heat pump starts today;
 * Photovoltaics: only with the grid sensor (10.2);
-* one section per zone: temperature, distance from the setpoint as a gauge
+* one section per zone: temperature, applied setpoint with its source
+  (thermostat or boost, 10.33), distance from the setpoint as a gauge
   coloured with the configured engage and release thresholds, setpoint,
   demand, forced, reason, valve, and the estimates (7-day average);
 * Attic: only if configured, with the estimates of its thermostats.
@@ -63,6 +64,8 @@ ZONE_ROWS: Final = (
     (SENSOR, "force_reason"),
     (BINARY_SENSOR, "valve_open"),
 )
+# Applied setpoint tile: value and source (thermostat or boost)
+APPLIED_SETPOINT_CONTENT: Final = ("state", "source")
 ZONE_ESTIMATES: Final = ("dead_time", "heating_rate", "on_threshold", "off_threshold")
 ATTIC_TRANSLATION_KEYS: Final = {
     "dead_time": "airleaf_dead_time",
@@ -135,12 +138,22 @@ class _Builder:
 
     @staticmethod
     def tile(
-        entity_id: str | None, name: str, *, toggle: bool = False
+        entity_id: str | None,
+        name: str,
+        *,
+        toggle: bool = False,
+        state_content: tuple[str, ...] | None = None,
     ) -> list[dict[str, Any]]:
-        """Return a tile card (empty list if the entity does not exist)."""
+        """Return a tile card (empty list if the entity does not exist).
+
+        ``state_content``: what the tile shows as state (``state`` and/or
+        attribute names).
+        """
         if entity_id is None:
             return []
         card: dict[str, Any] = {"type": "tile", "entity": entity_id, "name": name}
+        if state_content is not None:
+            card["state_content"] = list(state_content)
         if toggle:
             card["tap_action"] = {"action": "toggle"}
         return [card]
@@ -296,6 +309,11 @@ class _Builder:
                 *self.tile(
                     self.zone_id(zone_id, SENSOR, "current_temperature"),
                     self.name(SENSOR, "current_temperature"),
+                ),
+                *self.tile(
+                    self.zone_id(zone_id, SENSOR, "applied_setpoint"),
+                    self.name(SENSOR, "applied_setpoint"),
+                    state_content=APPLIED_SETPOINT_CONTENT,
                 ),
                 *self.distance_gauge(
                     self.zone_id(zone_id, SENSOR, "setpoint_distance")

@@ -155,6 +155,7 @@ async def test_dashboard_with_grid_sensor_and_attic(hass: HomeAssistant) -> None
     zone = f"{PREFIX}_zone_zone_1"
     assert entity_ids(zone1) == [
         f"sensor.{zone}_current_temperature",
+        f"sensor.{zone}_applied_setpoint",
         f"sensor.{zone}_distance_from_setpoint",
         f"sensor.{zone}_setpoint",
         f"binary_sensor.{zone}_natural_demand",
@@ -166,12 +167,21 @@ async def test_dashboard_with_grid_sensor_and_attic(hass: HomeAssistant) -> None
         f"sensor.{zone}_measured_on_threshold",
         f"sensor.{zone}_measured_off_threshold",
     ]
-    gauge = zone1["cards"][2]
+    # Applied setpoint tile: value and source (10.33)
+    applied = zone1["cards"][2]
+    assert applied == {
+        "type": "tile",
+        "entity": f"sensor.{zone}_applied_setpoint",
+        "name": "Applied setpoint",
+        "state_content": ["state", "source"],
+    }
+    assert "state_content" not in zone1["cards"][1]
+    gauge = zone1["cards"][3]
     assert gauge["type"] == "gauge"
     assert gauge["name"] == "Distance from setpoint"
     assert (gauge["min"], gauge["max"], gauge["needle"]) == (-3, 3, True)
     assert [segment["from"] for segment in gauge["segments"]] == [-3, -0.4, 0.5]
-    assert zone1["cards"][4]["title"] == "Estimates (7-day average)"
+    assert zone1["cards"][5]["title"] == "Estimates (7-day average)"
 
     assert entity_ids(attic) == [
         f"sensor.{PREFIX}_attic_airleaf_1_dead_time",
@@ -213,12 +223,13 @@ async def test_dashboard_in_italian_with_renamed_and_disabled_entities(
     ids = entity_ids(zone1)
     assert "sensor.my_setpoint" in ids
     assert f"sensor.{PREFIX}_zone_zone_1_dead_time" not in ids
-    assert zone1["cards"][3]["entities"][0] == {
+    assert zone1["cards"][4]["entities"][0] == {
         "entity": "sensor.my_setpoint",
         "name": "Setpoint",
     }
-    assert zone1["cards"][2]["name"] == "Distanza dal setpoint"
-    assert zone1["cards"][4]["title"] == "Stime (media 7 giorni)"
+    assert zone1["cards"][2]["name"] == "Setpoint applicato"
+    assert zone1["cards"][3]["name"] == "Distanza dal setpoint"
+    assert zone1["cards"][5]["title"] == "Stime (media 7 giorni)"
 
 
 async def test_dashboard_needs_a_loaded_entry(hass: HomeAssistant) -> None:

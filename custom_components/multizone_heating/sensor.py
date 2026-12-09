@@ -2,9 +2,9 @@
 
 Global: system state, filtered surplus (only with a grid sensor, 10.2), heat
 pump starts today, minimum run time remaining.
-Per zone: forcing reason, current temperature, setpoint, distance from the
-setpoint (``T - SP``, negative below it: 10.25, 10.26, 10.28); diagnostics
-(estimator,
+Per zone: forcing reason, current temperature, setpoint, applied setpoint
+(thermostat or boost temperature, 10.33), distance from the setpoint
+(``T - SP``, negative below it: 10.25, 10.26, 10.28); diagnostics (estimator,
 REQUIREMENTS 5): dead time, heating rate, measured on and off thresholds.
 Attic (only if configured): dead time and heating rate of each thermostat.
 """
@@ -37,7 +37,7 @@ from homeassistant.helpers.typing import StateType
 from . import MultizoneHeatingConfigEntry
 from .const import DOMAIN, LOGGER
 from .controller import ControllerConfig, CycleData, MultizoneHeatingController
-from .engine import ForceReason, SystemState, ZoneDecision, ZoneState
+from .engine import ForceReason, SystemState, ZoneDecision, ZoneParams, ZoneState
 from .entity import (
     MultizoneHeatingAtticEntity,
     MultizoneHeatingEntity,
@@ -56,11 +56,16 @@ ATTR_MIN_RUN_REMAINING = "min_run_remaining"
 ATTR_REASONS = "reasons"
 ATTR_DAYS = "days"
 ATTR_SAMPLES = "samples"
+ATTR_SOURCE = "source"
 
 UNIT_CELSIUS_PER_HOUR = "°C/h"
 PLACEHOLDER_THERMOSTAT = "thermostat"
 
 REASON_NONE = "none"
+
+# Source of the applied setpoint (10.33)
+SOURCE_THERMOSTAT = "thermostat"
+SOURCE_BOOST = "boost"
 
 
 def reason_state(reasons: Iterable[ForceReason]) -> str:
@@ -119,8 +124,39 @@ class GlobalSensorDescription(SensorEntityDescription):
 class ZoneSensorDescription(SensorEntityDescription):
     """Description of a zone sensor (decision and readings of the cycle)."""
 
-    value_fn: Callable[[ZoneDecision, ZoneState], StateType]
-    attributes_fn: Callable[[ZoneDecision], dict[str, Any]] | None = None
+    value_fn: Callable[[ZoneDecision, ZoneState, ZoneParams], StateType]
+    attributes_fn: (
+        Callable[[ZoneDecision, ZoneState, ZoneParams], dict[str, Any]] | None
+    ) = None
+
+
+def applied_setpoint(
+    zone: ZoneDecision, reading: ZoneState, params: ZoneParams
+) -> tuple[float | None, str]:
+    """Return the setpoint the zone heats towards and its source (10.33).
+
+    The boost temperature when the zone is forced by the boost and it is
+    above the thermostat setpoint (or the setpoint is unknown); otherwise the
+    thermostat setpoint, which also covers aggregation and minimum run time.
+    Computed also with Control active off: it is what would be applied.
+    """
+    if ForceReason.BOOST in zone.reasons and (
+        reading.setpoint is None or params.tboost > reading.setpoint
+    ):
+        return params.tboost, SOURCE_BOOST
+    return reading.setpoint, SOURCE_THERMOSTAT
+
+
+def _applied_setpoint_value(
+    zone: ZoneDecision, reading: ZoneState, params: ZoneParams
+) -> float | None:
+    return applied_setpoint(zone, reading, params)[0]
+
+
+def _applied_setpoint_attributes(
+    zone: ZoneDecision, reading: ZoneState, params: ZoneParams
+) -> dict[str, Any]:
+    return {ATTR_SOURCE: applied_setpoint(zone, reading, params)[1]}
 
 
 def _setpoint_offset(reading: ZoneState) -> float | None:
@@ -175,8 +211,8 @@ ZONE_SENSORS: tuple[ZoneSensorDescription, ...] = (
         translation_key="force_reason",
         device_class=SensorDeviceClass.ENUM,
         options=REASON_STATES,
-        value_fn=lambda zone, _reading: reason_state(zone.reasons),
-        attributes_fn=lambda zone: {
+        value_fn=lambda zone, _reading, _params: reason_state(zone.reasons),
+        attributes_fn=lambda zone, _reading, _params: {
             ATTR_REASONS: [reason.value for reason in zone.reasons]
         },
     ),
@@ -187,7 +223,7 @@ ZONE_SENSORS: tuple[ZoneSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         suggested_display_precision=1,
-        value_fn=lambda _zone, reading: reading.temperature,
+        value_fn=lambda _zone, reading, _params: reading.temperature,
     ),
     ZoneSensorDescription(
         key="setpoint",
@@ -196,7 +232,17 @@ ZONE_SENSORS: tuple[ZoneSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         suggested_display_precision=1,
-        value_fn=lambda _zone, reading: reading.setpoint,
+        value_fn=lambda _zone, reading, _params: reading.setpoint,
+    ),
+    ZoneSensorDescription(
+        key="applied_setpoint",
+        translation_key="applied_setpoint",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        suggested_display_precision=1,
+        value_fn=_applied_setpoint_value,
+        attributes_fn=_applied_setpoint_attributes,
     ),
     ZoneSensorDescription(
         key="setpoint_distance",
@@ -205,7 +251,7 @@ ZONE_SENSORS: tuple[ZoneSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         suggested_display_precision=1,
-        value_fn=lambda _zone, reading: _setpoint_offset(reading),
+        value_fn=lambda _zone, reading, _params: _setpoint_offset(reading),
     ),
 )
 
@@ -378,12 +424,19 @@ class ZoneSensor(MultizoneHeatingZoneEntity, SensorEntity):
     entity_description: ZoneSensorDescription
 
     @property
+    def _params(self) -> ZoneParams:
+        """Return the parameters of the zone."""
+        return self.coordinator.config.zones[self.zone_id].params
+
+    @property
     @override
     def native_value(self) -> StateType:
         """Return the value of the last cycle."""
         if (zone := self.zone_decision) is None:
             return None
-        return self.entity_description.value_fn(zone, self.zone_state or ZoneState())
+        return self.entity_description.value_fn(
+            zone, self.zone_state or ZoneState(), self._params
+        )
 
     @property
     @override
@@ -392,7 +445,7 @@ class ZoneSensor(MultizoneHeatingZoneEntity, SensorEntity):
         attributes_fn = self.entity_description.attributes_fn
         if attributes_fn is None or (zone := self.zone_decision) is None:
             return None
-        return attributes_fn(zone)
+        return attributes_fn(zone, self.zone_state or ZoneState(), self._params)
 
 
 class _EstimateMixin(MultizoneHeatingEntity, SensorEntity):

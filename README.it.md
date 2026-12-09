@@ -238,6 +238,7 @@ Gli `entity_id` iniziano con `multizone_heating_zone_<zona>_`, per esempio
 | Ragione forzatura | `sensor…_forcing_reason` | `Nessuna`, `Aggregazione`, `Tempo minimo`, `Boost` o le loro combinazioni. |
 | Temperatura attuale | `sensor…_current_temperature` | °C. La temperatura del termostato letta nell'ultimo ciclo. |
 | Setpoint | `sensor…_setpoint` | °C. Il setpoint del termostato letto nell'ultimo ciclo. |
+| Setpoint applicato | `sensor…_applied_setpoint` | °C. La temperatura verso cui si scalda la zona: la temperatura di boost quando la zona è in boost (se è sopra il setpoint del termostato), altrimenti il setpoint del termostato. Attributo `source` (Sorgente): `thermostat` (Termostato) o `boost`. Calcolato anche con Controllo attivo spento (quello che verrebbe applicato). |
 | Distanza dal setpoint | `sensor…_distance_from_setpoint` | °C. Temperatura − setpoint: negativa sotto il setpoint, positiva sopra. |
 | Tempo morto | `sensor…_dead_time` | min, diagnostica. Media degli ultimi 7 giorni. |
 | Velocità di riscaldamento | `sensor…_heating_rate` | °C/h, diagnostica. Media degli ultimi 7 giorni. |
@@ -283,7 +284,8 @@ gauge, entities) e contiene:
 - **Fotovoltaico** (solo con il sensore di rete): surplus filtrato, boost
   attivo, boost disponibile, bloccato da, attesa residua all'avvio, zone in
   boost;
-- **una sezione per zona**: temperatura attuale; distanza dal setpoint come
+- **una sezione per zona**: temperatura attuale; setpoint applicato con la
+  sorgente (termostato o boost); distanza dal setpoint come
   gauge da −3 a +3 °C (blu sotto, verde tra le soglie di aggancio e di
   rilascio che hai configurato, rosso sopra); setpoint, richiesta naturale,
   forzata, ragione forzatura, valvola aperta; le stime dei 7 giorni;
