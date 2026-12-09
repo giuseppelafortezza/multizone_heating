@@ -29,6 +29,12 @@ changed are ignored (10.16).
 Only daily aggregates (sum, count) for the last 7 days are kept; the exposed
 value is the mean of the daily means of today and the 6 previous days, days
 without data skipped (10.17).
+
+Diagnostics (10.34): for every quantity the last recorded value and its time
+(:class:`Measurement`), for every subject the outcome of the last heating run
+(:class:`Outcome`) and the state of the current one (:class:`SubjectStatus`).
+The last values and outcomes are persisted with the aggregates, kept until the
+subject is removed (not pruned after 7 days).
 """
 
 from __future__ import annotations
@@ -54,6 +60,10 @@ from .engine import Anomaly, AnomalyType
 # Tolerance for float comparisons of temperatures (readings have 0.1 °C steps)
 _EPSILON = 1e-6
 
+# Keys of a stored subject that are not quantities (10.34)
+KEY_LAST = "last"
+KEY_OUTCOME = "outcome"
+
 
 class Quantity(StrEnum):
     """Estimated quantities (values are stable: storage and entity keys)."""
@@ -74,6 +84,52 @@ class EstimatorEventType(StrEnum):
     SLOPE_TOO_SHORT = "slope_too_short"
     EDGE_IGNORED = "edge_ignored"  # setpoint changed in the same cycle
     RECORDED = "recorded"
+
+
+class RunState(StrEnum):
+    """State of the heating run measurement of a subject (10.34)."""
+
+    IDLE = "idle"  # not heating (or inputs unavailable)
+    WAITING_RISE = "waiting_rise"  # run started, rise not confirmed yet
+    MEASURING_SLOPE = "measuring_slope"  # dead time recorded, slope running
+    NOT_MEASURED = "not_measured"  # heating, but this run is not measured
+
+
+class RunOutcome(StrEnum):
+    """How the last heating run ended (values are stable: storage keys)."""
+
+    RECORDED = "recorded"  # dead time and heating rate recorded
+    SLOPE_TOO_SHORT = "slope_too_short"  # dead time only
+    NO_RISE = "run_ended_no_rise"
+    DISCARDED_TEMPERATURE = "discarded_temperature"  # temperature unavailable
+    DISCARDED_INPUTS = "discarded_inputs"  # valve or heat pump unavailable
+    SKIPPED = "run_skipped"  # already in progress at the first sample
+
+
+@dataclass(frozen=True, slots=True)
+class Measurement:
+    """Last recorded value of a quantity."""
+
+    value: float
+    time: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class Outcome:
+    """Outcome of the last heating run of a subject."""
+
+    type: RunOutcome
+    time: datetime
+    minutes: float | None = None  # from t0 to the outcome; None if skipped
+
+
+@dataclass(frozen=True, slots=True)
+class SubjectStatus:
+    """Estimator state of a subject (diagnostic entity, 10.34)."""
+
+    state: RunState = RunState.IDLE
+    run_start: datetime | None = None  # t0 of the run being measured
+    last_outcome: Outcome | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +199,7 @@ class _Tracker:
         default_factory=lambda: deque(maxlen=ESTIMATOR_MEDIAN_WINDOW)
     )
     seen: bool = False
+    heating: bool | None = None  # valve open and heat pump on, last cycle
     # A run starts only on a clean "not heating -> heating" transition
     armed: bool = False
     run: _Run | None = None
@@ -173,8 +230,9 @@ def _minutes(value: timedelta) -> float:
 class Estimator:
     """Estimator of dead time, heating rate and thermostat thresholds.
 
-    The daily aggregates are the only persisted data (:meth:`as_dict`); the
-    runs being measured are lost on restart (10.15).
+    The daily aggregates, the last recorded values and the last run outcomes
+    are the persisted data (:meth:`as_dict`); the runs being measured are lost
+    on restart (10.15).
     """
 
     def __init__(
@@ -182,8 +240,11 @@ class Estimator:
         aggregates: Mapping[str, Mapping[Quantity, Mapping[date, tuple[float, int]]]]
         | None = None,
         step: float = DEFAULT_TEMPERATURE_STEP,
+        *,
+        last: Mapping[str, Mapping[Quantity, Measurement]] | None = None,
+        outcomes: Mapping[str, Outcome] | None = None,
     ) -> None:
-        """Initialize the estimator with the stored aggregates."""
+        """Initialize the estimator with the stored data."""
         self.step = step
         self._aggregates: dict[str, dict[Quantity, dict[date, list[float]]]] = {
             subject: {
@@ -192,36 +253,73 @@ class Estimator:
             }
             for subject, quantities in (aggregates or {}).items()
         }
+        self._last: dict[str, dict[Quantity, Measurement]] = {
+            subject: dict(values) for subject, values in (last or {}).items()
+        }
+        self._outcomes: dict[str, Outcome] = dict(outcomes or {})
         self._trackers: dict[str, _Tracker] = {}
 
     # -- Persistence ---------------------------------------------------------
 
     def as_dict(self) -> dict[str, Any]:
-        """Return the aggregates as JSON-serialisable data.
+        """Return the persisted data as JSON-serialisable data.
 
-        Layout: ``{subject: {quantity: {"YYYY-MM-DD": [sum, count]}}}``.
+        Layout::
+
+            {subject: {
+                "<quantity>": {"YYYY-MM-DD": [sum, count]},
+                "last": {"<quantity>": [value, "ISO datetime"]},
+                "outcome": {"type": str, "time": "ISO datetime",
+                            "minutes": float | None},
+            }}
+
+        ``last`` and ``outcome`` are not quantities: versions before 0.1.3
+        ignore them when loading.
         """
-        return {
-            subject: {
+        result: dict[str, Any] = {}
+        subjects = set(self._aggregates) | set(self._last) | set(self._outcomes)
+        for subject in sorted(subjects):
+            data: dict[str, Any] = {
                 quantity.value: {
                     day.isoformat(): [round(total, 6), count]
                     for day, (total, count) in sorted(days.items())
                 }
-                for quantity, days in quantities.items()
+                for quantity, days in self._aggregates.get(subject, {}).items()
                 if days
             }
-            for subject, quantities in sorted(self._aggregates.items())
-            if any(quantities.values())
-        }
+            if last := self._last.get(subject):
+                data[KEY_LAST] = {
+                    quantity.value: [round(m.value, 6), m.time.isoformat()]
+                    for quantity, m in sorted(last.items())
+                }
+            if (outcome := self._outcomes.get(subject)) is not None:
+                data[KEY_OUTCOME] = {
+                    "type": outcome.type.value,
+                    "time": outcome.time.isoformat(),
+                    "minutes": (
+                        round(outcome.minutes, 1)
+                        if outcome.minutes is not None
+                        else None
+                    ),
+                }
+            if data:
+                result[subject] = data
+        return result
 
     @classmethod
     def from_dict(cls, data: object) -> Estimator:
         """Build an estimator from :meth:`as_dict` output, ignoring bad values."""
         aggregates: dict[str, dict[Quantity, dict[date, tuple[float, int]]]] = {}
+        last: dict[str, dict[Quantity, Measurement]] = {}
+        outcomes: dict[str, Outcome] = {}
         if isinstance(data, Mapping):
             for subject, quantities in data.items():
                 if not isinstance(subject, str) or not isinstance(quantities, Mapping):
                     continue
+                if (values := _parse_last(quantities.get(KEY_LAST))) is not None:
+                    last[subject] = values
+                if (outcome := _parse_outcome(quantities.get(KEY_OUTCOME))) is not None:
+                    outcomes[subject] = outcome
                 for raw_quantity, days in quantities.items():
                     try:
                         quantity = Quantity(raw_quantity)
@@ -237,17 +335,14 @@ class Estimator:
                         aggregates.setdefault(subject, {}).setdefault(quantity, {})[
                             day
                         ] = (total, count)
-        return cls(aggregates)
+        return cls(aggregates, last=last, outcomes=outcomes)
 
     def retain(self, subjects: Iterable[str]) -> None:
         """Forget subjects that are no longer configured."""
         keep = set(subjects)
-        for subject in list(self._aggregates):
-            if subject not in keep:
-                del self._aggregates[subject]
-        for subject in list(self._trackers):
-            if subject not in keep:
-                del self._trackers[subject]
+        for stored in (self._aggregates, self._last, self._outcomes, self._trackers):
+            for subject in [s for s in stored if s not in keep]:
+                del stored[subject]
 
     # -- Values --------------------------------------------------------------
 
@@ -274,6 +369,25 @@ class Estimator:
             for quantity in Quantity
             if (estimate := self.estimate(subject, quantity, today)) is not None
         }
+
+    def last_measurements(self, subject: str) -> dict[Quantity, Measurement]:
+        """Return the last recorded value of each quantity of a subject."""
+        return dict(self._last.get(subject, {}))
+
+    def status(self, subject: str) -> SubjectStatus:
+        """Return the state of the run measurement and the last outcome."""
+        outcome = self._outcomes.get(subject)
+        tracker = self._trackers.get(subject)
+        if tracker is not None and (run := tracker.run) is not None:
+            state = (
+                RunState.MEASURING_SLOPE
+                if run.rise_confirmed
+                else RunState.WAITING_RISE
+            )
+            return SubjectStatus(state, run.t0, outcome)
+        if tracker is not None and tracker.heating is True:
+            return SubjectStatus(RunState.NOT_MEASURED, None, outcome)
+        return SubjectStatus(RunState.IDLE, None, outcome)
 
     def no_heat_timeout(self, subject: str, today: date) -> timedelta:
         """Return the "not heating" limit: 2 x estimated dead time, else 60 min."""
@@ -317,10 +431,18 @@ class Estimator:
 
         first = not tracker.seen
         tracker.seen = True
+        tracker.heating = heating
         if heating is not True:
             if tracker.run is not None:
                 if heating is None:
-                    self._discard(subject, tracker, events, "inputs unavailable")
+                    self._discard(
+                        subject,
+                        sample,
+                        tracker,
+                        events,
+                        RunOutcome.DISCARDED_INPUTS,
+                        "inputs unavailable",
+                    )
                 else:
                     self._end_run(subject, sample, tracker, events)
             # Re-armed only by a known "not heating" (False)
@@ -334,6 +456,7 @@ class Estimator:
                     events.append(
                         EstimatorEvent(subject, EstimatorEventType.RUN_SKIPPED)
                     )
+                    self._outcomes[subject] = Outcome(RunOutcome.SKIPPED, sample.now)
                 return
             tracker.armed = False
             if filtered is None or sample.temperature is None:
@@ -343,6 +466,9 @@ class Estimator:
                         EstimatorEventType.RUN_DISCARDED,
                         detail="temperature unavailable at t0",
                     )
+                )
+                self._outcomes[subject] = Outcome(
+                    RunOutcome.DISCARDED_TEMPERATURE, sample.now, 0.0
                 )
                 return
             tracker.run = _Run(t0=sample.now, t0_temperature=filtered)
@@ -355,7 +481,14 @@ class Estimator:
 
         run = tracker.run
         if sample.temperature is None or filtered is None:
-            self._discard(subject, tracker, events, "temperature unavailable")
+            self._discard(
+                subject,
+                sample,
+                tracker,
+                events,
+                RunOutcome.DISCARDED_TEMPERATURE,
+                "temperature unavailable",
+            )
             return
 
         if run.rise_confirmed:
@@ -368,7 +501,7 @@ class Estimator:
             if run.rise_count >= ESTIMATOR_RISE_CONFIRM_CYCLES:
                 run.rise_confirmed = True
                 dead_time = _minutes(run.rise_start - run.t0)
-                self._record(subject, Quantity.DEAD_TIME, dead_time, sample.today)
+                self._record(subject, Quantity.DEAD_TIME, dead_time, sample)
                 events.append(
                     EstimatorEvent(
                         subject,
@@ -424,7 +557,7 @@ class Estimator:
             return
         quantity = Quantity.ON_THRESHOLD if sample.request else Quantity.OFF_THRESHOLD
         value = round(sample.temperature - sample.setpoint, 3)
-        self._record(subject, quantity, value, sample.today)
+        self._record(subject, quantity, value, sample)
         events.append(
             EstimatorEvent(subject, EstimatorEventType.RECORDED, quantity, value)
         )
@@ -441,13 +574,17 @@ class Estimator:
         tracker.run = None
         if run is None:
             return
+        run_minutes = _minutes(sample.now - run.t0)
         if not run.rise_confirmed:
             events.append(
                 EstimatorEvent(
                     subject,
                     EstimatorEventType.RUN_ENDED_NO_RISE,
-                    detail=f"after {_minutes(sample.now - run.t0):.0f} min",
+                    detail=f"after {run_minutes:.0f} min",
                 )
+            )
+            self._outcomes[subject] = Outcome(
+                RunOutcome.NO_RISE, sample.now, run_minutes
             )
             return
         duration = run.points[-1][0] - run.points[0][0]
@@ -460,8 +597,11 @@ class Estimator:
                     detail=f"{_minutes(duration):.0f} min of data",
                 )
             )
+            self._outcomes[subject] = Outcome(
+                RunOutcome.SLOPE_TOO_SHORT, sample.now, run_minutes
+            )
             return
-        self._record(subject, Quantity.HEATING_RATE, slope, sample.today)
+        self._record(subject, Quantity.HEATING_RATE, slope, sample)
         events.append(
             EstimatorEvent(
                 subject,
@@ -470,25 +610,36 @@ class Estimator:
                 round(slope, 3),
             )
         )
+        self._outcomes[subject] = Outcome(RunOutcome.RECORDED, sample.now, run_minutes)
 
-    @staticmethod
     def _discard(
-        subject: str, tracker: _Tracker, events: list[EstimatorEvent], reason: str
+        self,
+        subject: str,
+        sample: Sample,
+        tracker: _Tracker,
+        events: list[EstimatorEvent],
+        outcome: RunOutcome,
+        reason: str,
     ) -> None:
+        run = tracker.run
         tracker.run = None
         tracker.armed = False
         events.append(
             EstimatorEvent(subject, EstimatorEventType.RUN_DISCARDED, detail=reason)
         )
+        minutes = _minutes(sample.now - run.t0) if run is not None else None
+        self._outcomes[subject] = Outcome(outcome, sample.now, minutes)
 
     # -- Aggregates ----------------------------------------------------------
 
     def _record(
-        self, subject: str, quantity: Quantity, value: float, day: date
+        self, subject: str, quantity: Quantity, value: float, sample: Sample
     ) -> None:
+        """Add a value to the daily aggregate and remember it as the last one."""
         days = self._aggregates.setdefault(subject, {}).setdefault(quantity, {})
-        total, count = days.get(day, [0.0, 0])
-        days[day] = [total + value, int(count) + 1]
+        total, count = days.get(sample.today, [0.0, 0])
+        days[sample.today] = [total + value, int(count) + 1]
+        self._last.setdefault(subject, {})[quantity] = Measurement(value, sample.now)
 
     def _prune(self, today: date) -> None:
         """Drop the days older than the last 7."""
@@ -515,3 +666,52 @@ def _parse_aggregate(raw_day: object, pair: object) -> tuple[date, float, int] |
     if isinstance(count, bool) or not isinstance(count, int) or count <= 0:
         return None
     return day, float(total), count
+
+
+def _parse_time(raw: object) -> datetime | None:
+    """Parse an ISO datetime with a time zone; None if invalid."""
+    if not isinstance(raw, str):
+        return None
+    try:
+        value = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return value if value.tzinfo is not None else None
+
+
+def _parse_number(raw: object) -> float | None:
+    """Return a JSON number as float; None for anything else (bool included)."""
+    if isinstance(raw, bool) or not isinstance(raw, int | float):
+        return None
+    return float(raw)
+
+
+def _parse_last(data: object) -> dict[Quantity, Measurement] | None:
+    """Parse ``{"<quantity>": [value, "ISO datetime"]}``; None if empty."""
+    if not isinstance(data, Mapping):
+        return None
+    values: dict[Quantity, Measurement] = {}
+    for raw_quantity, pair in data.items():
+        try:
+            quantity = Quantity(raw_quantity)
+        except ValueError:
+            continue
+        if not isinstance(pair, list | tuple) or len(pair) != 2:
+            continue
+        value, time = _parse_number(pair[0]), _parse_time(pair[1])
+        if value is not None and time is not None:
+            values[quantity] = Measurement(value, time)
+    return values or None
+
+
+def _parse_outcome(data: object) -> Outcome | None:
+    """Parse ``{"type": str, "time": "ISO datetime", "minutes": float | None}``."""
+    if not isinstance(data, Mapping):
+        return None
+    try:
+        outcome = RunOutcome(data.get("type"))
+    except ValueError:
+        return None
+    if (time := _parse_time(data.get("time"))) is None:
+        return None
+    return Outcome(outcome, time, _parse_number(data.get("minutes")))

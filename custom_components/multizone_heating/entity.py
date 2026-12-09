@@ -77,10 +77,11 @@ OBJECT_IDS: Final[dict[str, str]] = {
     "heating_rate": "heating_rate",
     "on_threshold": "measured_on_threshold",
     "off_threshold": "measured_off_threshold",
+    "estimator_state": "estimator_state",
 }
 
 # Keys of the attic thermostat diagnostics (end of their unique ids)
-ATTIC_KEYS: Final = ("dead_time", "heating_rate")
+ATTIC_KEYS: Final = ("dead_time", "heating_rate", "estimator_state")
 
 
 def global_entity_id(domain: str, key: str) -> str:

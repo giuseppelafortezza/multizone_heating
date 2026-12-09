@@ -32,6 +32,7 @@ from custom_components.multizone_heating.engine import (
     ZoneState,
 )
 from custom_components.multizone_heating.sensor import (
+    OUTCOME_STATES,
     REASON_STATES,
     applied_setpoint,
     reason_state,
@@ -74,7 +75,9 @@ ZONE_DIAGNOSTIC_KEYS = {
     ("sensor", "heating_rate"),
     ("sensor", "on_threshold"),
     ("sensor", "off_threshold"),
+    ("sensor", "estimator_state"),
 }
+ATTIC_KEYS = ("dead_time", "heating_rate", "estimator_state")
 ATTIC_CLIMATES = ("climate.airleaf_1", "climate.airleaf_2", "climate.airleaf_3")
 NOTIFY_SWITCHES = ("notifications", "notify_boost", "notify_anomalies")
 
@@ -256,11 +259,7 @@ async def test_entities_created_with_and_without_attic(
     assert keys == GLOBAL_KEYS
     assert zone_keys == ZONE_KEYS | ZONE_DIAGNOSTIC_KEYS
     expected_attic = (
-        {
-            f"{attic}_{c}_{k}"
-            for c in ATTIC_CLIMATES
-            for k in ("dead_time", "heating_rate")
-        }
+        {f"{attic}_{c}_{k}" for c in ATTIC_CLIMATES for k in ATTIC_KEYS}
         if attic is not None
         else set()
     )
@@ -617,42 +616,156 @@ async def test_estimates_measured_stored_and_restored(
     dead_time = zone_entity(hass, entry, 1, "sensor", "dead_time")
     rate = zone_entity(hass, entry, 1, "sensor", "heating_rate")
     off_threshold = zone_entity(hass, entry, 1, "sensor", "off_threshold")
+    estimator_state = zone_entity(hass, entry, 1, "sensor", "estimator_state")
     assert state(hass, dead_time).state == STATE_UNKNOWN
     assert state(hass, dead_time).attributes["samples"] == 0
+    assert state(hass, dead_time).attributes["last_value"] is None
+    assert state(hass, dead_time).attributes["last_measured"] is None
     assert state(hass, dead_time).attributes["unit_of_measurement"] == "min"
     assert state(hass, rate).attributes["unit_of_measurement"] == "°C/h"
+    # Estimator state (10.34): nothing measured yet
+    assert state(hass, estimator_state).state == "idle"
+    assert state(hass, estimator_state).attributes["last_outcome"] is None
+    assert state(hass, estimator_state).attributes["options"] == [
+        "idle",
+        "waiting_rise",
+        "measuring_slope",
+        "not_measured",
+    ]
 
     # Valve opens with the heat pump on: t0 at cycle 1
     hass.states.async_set(VALVE_ACTUATOR, STATE_ON)
     hass.states.async_set("binary_sensor.zone_1_valve", STATE_ON)
-    for i in range(1, 34):
+    set_temperature(hass, "climate.zone_1", rise(1))
+    await tick(hass, entry, freezer)
+    t0 = dt_util.utcnow()
+    assert state(hass, estimator_state).state == "waiting_rise"
+    assert state(hass, estimator_state).attributes["run_start"] == t0.isoformat()
+    for i in range(2, 34):
         set_temperature(hass, "climate.zone_1", rise(i))
         await tick(hass, entry, freezer)
+        if i == 15:  # third cycle above T0 + 0.1: dead time recorded now
+            dead_time_recorded = dt_util.utcnow()
     assert float(state(hass, dead_time).state) == 12.0
     assert state(hass, dead_time).attributes["days"] == 1
     assert state(hass, dead_time).attributes["samples"] == 1
+    assert state(hass, dead_time).attributes["last_value"] == 12.0
+    assert state(hass, dead_time).attributes["last_measured"] == (
+        dead_time_recorded.isoformat()
+    )
     assert "Zone 1: dead_time 12.0 min recorded" in caplog.text
+    assert state(hass, estimator_state).state == "measuring_slope"
 
     # Valve closes after 20 min of rise: heating rate 0.6 °C/h
     hass.states.async_set("binary_sensor.zone_1_valve", STATE_OFF)
     await tick(hass, entry, freezer)
     assert float(state(hass, rate).state) == pytest.approx(0.6, abs=1e-3)
+    assert state(hass, rate).attributes["last_value"] == pytest.approx(0.6, abs=1e-3)
+    status = state(hass, estimator_state)
+    assert status.state == "idle"
+    assert status.attributes["run_start"] is None
+    assert status.attributes["last_outcome"] == "recorded"
+    assert status.attributes["last_outcome_time"] == dt_util.utcnow().isoformat()
+    assert status.attributes["last_run_minutes"] == 33.0
 
     # The thermostat stops calling at SP + 0.5: off threshold
     set_temperature(hass, "climate.zone_1", 21.5)
     hass.states.async_set("binary_sensor.zone_1_input", STATE_OFF)
     await tick(hass, entry, freezer)
     assert float(state(hass, off_threshold).state) == pytest.approx(0.5)
+    assert state(hass, off_threshold).attributes["last_value"] == pytest.approx(0.5)
+    assert state(hass, off_threshold).attributes["last_measured"] == (
+        dt_util.utcnow().isoformat()
+    )
 
     saved = stored(hass_storage, entry)["estimator"][zone_id(entry, 1)]
-    assert set(saved) == {"dead_time", "heating_rate", "off_threshold"}
+    assert set(saved) == {
+        "dead_time",
+        "heating_rate",
+        "off_threshold",
+        "last",
+        "outcome",
+    }
     assert list(saved["dead_time"].values()) == [[12.0, 1]]
+    assert saved["last"]["dead_time"] == [12.0, dead_time_recorded.isoformat()]
+    assert saved["outcome"]["type"] == "recorded"
+    assert saved["outcome"]["minutes"] == 33.0
 
-    # Reload: the aggregates are read back
+    # Reload: aggregates, last values and last outcome are read back
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert float(state(hass, dead_time).state) == 12.0
     assert float(state(hass, rate).state) == pytest.approx(0.6, abs=1e-3)
+    assert state(hass, dead_time).attributes["last_measured"] == (
+        dead_time_recorded.isoformat()
+    )
+    assert state(hass, estimator_state).state == "idle"
+    assert state(hass, estimator_state).attributes["last_outcome"] == "recorded"
+
+
+async def test_estimator_state_run_skipped_after_restart(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    entry: MockConfigEntry,
+) -> None:
+    """Valve already open at the first cycle: the run is not measured (10.15)."""
+    hass.states.async_set(VALVE_ACTUATOR, STATE_ON)
+    set_zone(hass, 1, t=20.0, sp=21.0, request=True)
+    set_zone(hass, 2, t=25.0, sp=21.0)
+    hass.states.async_set("binary_sensor.zone_1_valve", STATE_ON)
+    await setup(hass, entry)
+    estimator_state = zone_entity(hass, entry, 1, "sensor", "estimator_state")
+    status = state(hass, estimator_state)
+    assert status.state == "not_measured"
+    assert status.attributes["last_outcome"] == "run_skipped"
+    assert status.attributes["last_run_minutes"] is None
+    # The other zone (valve closed) is idle with no outcome
+    other = state(hass, zone_entity(hass, entry, 2, "sensor", "estimator_state"))
+    assert (other.state, other.attributes["last_outcome"]) == ("idle", None)
+
+    # The valve closes: idle, ready for the next run
+    hass.states.async_set("binary_sensor.zone_1_valve", STATE_OFF)
+    await tick(hass, entry, freezer)
+    assert state(hass, estimator_state).state == "idle"
+    hass.states.async_set("binary_sensor.zone_1_valve", STATE_ON)
+    await tick(hass, entry, freezer)
+    assert state(hass, estimator_state).state == "waiting_rise"
+
+
+def test_estimator_state_and_outcomes_translated() -> None:
+    """Every state and outcome is translated (en, it) and has a state icon."""
+    states = {"idle", "waiting_rise", "measuring_slope", "not_measured"}
+    outcomes = {
+        "recorded",
+        "slope_too_short",
+        "run_ended_no_rise",
+        "discarded_temperature",
+        "discarded_inputs",
+        "run_skipped",
+    }
+    assert set(OUTCOME_STATES) == outcomes
+    for path in (
+        COMPONENT_DIR / "strings.json",
+        COMPONENT_DIR / "translations" / "en.json",
+        COMPONENT_DIR / "translations" / "it.json",
+    ):
+        sensors = json.loads(path.read_text())["entity"]["sensor"]
+        for key in ("estimator_state", "airleaf_estimator_state"):
+            assert set(sensors[key]["state"]) == states, (path, key)
+            attributes = sensors[key]["state_attributes"]
+            assert set(attributes["last_outcome"]["state"]) == outcomes, (path, key)
+            assert set(attributes) == {
+                "run_start",
+                "last_outcome",
+                "last_outcome_time",
+                "last_run_minutes",
+            }
+        for key in ZONE_DIAGNOSTIC_KEYS - {("sensor", "estimator_state")}:
+            attributes = sensors[key[1]]["state_attributes"]
+            assert {"last_value", "last_measured"} <= set(attributes), (path, key)
+    icons = json.loads((COMPONENT_DIR / "icons.json").read_text())["entity"]["sensor"]
+    for key in ("estimator_state", "airleaf_estimator_state"):
+        assert set(icons[key]["state"]) == states
 
 
 async def test_not_heating_anomaly_logged_and_resolved(
@@ -714,6 +827,17 @@ async def test_airleaf_estimates_and_removed_thermostats(
         set_temperature(hass, "climate.airleaf_1", rise(i))
         await tick(hass, entry, freezer)
     assert float(state(hass, dead_time).state) == 12.0
+    # Estimator state of the thermostat (10.34): dead time done, slope running
+    estimator_state = entity_id(
+        hass, "sensor", f"{attic}_climate.airleaf_1_estimator_state"
+    )
+    assert state(hass, estimator_state).name == (
+        "Mansarda Estimator state AirLeaf Sala"
+    )
+    assert state(hass, estimator_state).state == "measuring_slope"
+    registry_entry = er.async_get(hass).async_get(estimator_state)
+    assert registry_entry is not None
+    assert registry_entry.entity_category is er.EntityCategory.DIAGNOSTIC
 
     # Reconfigure the attic with one thermostat: the others are removed
     assert hass.config_entries.async_update_subentry(
@@ -728,6 +852,7 @@ async def test_airleaf_estimates_and_removed_thermostats(
     assert attic_entities == {
         f"{attic}_climate.airleaf_1_dead_time",
         f"{attic}_climate.airleaf_1_heating_rate",
+        f"{attic}_climate.airleaf_1_estimator_state",
     }
     # The kept thermostat keeps its data
     assert float(state(hass, dead_time).state) == 12.0

@@ -69,7 +69,9 @@ Un ciclo di controllo gira ogni 60 s (configurabile, 10–120 s) e, nell'ordine:
 7. **Stimatore** (solo diagnostica). Per ogni zona e ogni termostato della
    mansarda misura tempo morto e velocità di riscaldamento, e per ogni zona le
    soglie reali di intervento del termostato. I valori esposti sono medie
-   degli ultimi 7 giorni.
+   degli ultimi 7 giorni; ogni stima mostra anche l'ultimo valore misurato e
+   quando è stato misurato, e il sensore **Stato stimatore** mostra la misura
+   in corso e come è finita l'ultima.
 
 Con **Controllo attivo** spento l'integrazione continua a leggere, calcolare,
 stimare, scrivere i log e notificare, ma **non invia alcun comando**: il log
@@ -244,15 +246,40 @@ Gli `entity_id` iniziano con `multizone_heating_zone_<zona>_`, per esempio
 | Velocità di riscaldamento | `sensor…_heating_rate` | °C/h, diagnostica. Media degli ultimi 7 giorni. |
 | Soglia di accensione misurata | `sensor…_measured_on_threshold` | °C, diagnostica. Temperatura − setpoint quando il termostato inizia a chiamare. |
 | Soglia di spegnimento misurata | `sensor…_measured_off_threshold` | °C, diagnostica. Temperatura − setpoint quando smette di chiamare. |
+| Stato stimatore | `sensor…_estimator_state` | Diagnostica. `Inattivo`, `In attesa della salita`, `Misura della velocità di riscaldamento` o `Accensione non misurata` (vedi sotto). |
 
 ### Mansarda (solo se configurata)
 
-Per ogni termostato della mansarda: **Tempo morto {termostato}** e
-**Velocità di riscaldamento {termostato}** (diagnostica), per esempio
+Per ogni termostato della mansarda: **Tempo morto {termostato}**,
+**Velocità di riscaldamento {termostato}** e **Stato stimatore
+{termostato}** (diagnostica), per esempio
 `sensor.multizone_heating_attic_airleaf_1_dead_time`.
 
+### Stime e stato dello stimatore
+
 Le stime valgono `sconosciuto` fino alla prima misura valida. Gli attributi
-indicano i giorni con dati e il numero di misure.
+indicano i giorni con dati, il numero di misure e l'**ultimo valore**
+(`last_value`) con il suo orario (`last_measured`): l'orario cambia a ogni
+nuova misura anche quando la media dei 7 giorni resta uguale (le soglie del
+termostato sono spesso sempre le stesse, per esempio −0,5 / +0,5).
+
+**Stato stimatore** spiega perché tempo morto e velocità di riscaldamento
+possono restare `sconosciuto`:
+
+| Stato | Significato |
+|---|---|
+| Inattivo | Valvola chiusa o pompa di calore spenta. |
+| In attesa della salita | Valvola aperta con la pompa di calore accesa: si aspetta che la temperatura salga (tempo morto). |
+| Misura della velocità di riscaldamento | Tempo morto registrato; la velocità viene registrata alla chiusura della valvola o allo spegnimento della pompa di calore. |
+| Accensione non misurata | Sta scaldando, ma questa accensione non viene misurata (già in corso all'avvio, oppure scartata): la prossima parte dopo la chiusura della valvola. |
+
+Attributi: `run_start` (inizio dell'accensione misurata) e l'esito
+dell'ultima accensione: `last_outcome`, `last_outcome_time`,
+`last_run_minutes`. L'esito è uno tra: *Registrata* (tempo morto e
+velocità), *Troppo breve per la velocità* (meno di 15 minuti di salita: solo
+tempo morto), *Finita senza salita*, *Scartata: temperatura non disponibile*,
+*Scartata: valvola o pompa di calore non disponibile*, *Saltata: già in corso
+all'avvio*. Ultimi valori e ultimo esito restano dopo un riavvio.
 
 ### Aggiornamento dalla 0.1.1 o precedenti
 
@@ -288,8 +315,10 @@ gauge, entities) e contiene:
   sorgente (termostato o boost); distanza dal setpoint come
   gauge da −3 a +3 °C (blu sotto, verde tra le soglie di aggancio e di
   rilascio che hai configurato, rosso sopra); setpoint, richiesta naturale,
-  forzata, ragione forzatura, valvola aperta; le stime dei 7 giorni;
-- **Mansarda** (solo se configurata): le stime dei suoi termostati.
+  forzata, ragione forzatura, valvola aperta; le stime dei 7 giorni con lo
+  stato dello stimatore e l'esito dell'ultima accensione;
+- **Mansarda** (solo se configurata): le stime e lo stato dello stimatore dei
+  suoi termostati.
 
 I titoli sono nella lingua di Home Assistant; le entità disabilitate non
 compaiono. Rilancia l'azione dopo aver aggiunto o tolto una zona.

@@ -12,8 +12,10 @@ with renamed entities. It contains only what exists:
 * one section per zone: temperature, applied setpoint with its source
   (thermostat or boost, 10.33), distance from the setpoint as a gauge
   coloured with the configured engage and release thresholds, setpoint,
-  demand, forced, reason, valve, and the estimates (7-day average);
-* Attic: only if configured, with the estimates of its thermostats.
+  demand, forced, reason, valve, and the estimates (7-day average) with the
+  estimator state and the outcome of the last run (10.34);
+* Attic: only if configured, with the estimates and the estimator state of
+  its thermostats.
 
 Titles and names are in the language of Home Assistant (English fallback).
 Disabled entities are left out.
@@ -67,9 +69,13 @@ ZONE_ROWS: Final = (
 # Applied setpoint tile: value and source (thermostat or boost)
 APPLIED_SETPOINT_CONTENT: Final = ("state", "source")
 ZONE_ESTIMATES: Final = ("dead_time", "heating_rate", "on_threshold", "off_threshold")
+# Estimator state (10.34): its row and the outcome of the last run
+ESTIMATOR_STATE: Final = "estimator_state"
+LAST_OUTCOME: Final = "last_outcome"
 ATTIC_TRANSLATION_KEYS: Final = {
     "dead_time": "airleaf_dead_time",
     "heating_rate": "airleaf_heating_rate",
+    "estimator_state": "airleaf_estimator_state",
 }
 PLACEHOLDER_THERMOSTAT: Final = "{thermostat}"
 
@@ -302,6 +308,15 @@ class _Builder:
             for row in self.row(
                 self.zone_id(zone_id, SENSOR, key), self.name(SENSOR, key)
             )
+        ]
+        estimator_state = self.zone_id(zone_id, SENSOR, ESTIMATOR_STATE)
+        estimates += [
+            *self.row(estimator_state, self.name(SENSOR, ESTIMATOR_STATE)),
+            *self.attribute_row(
+                estimator_state,
+                LAST_OUTCOME,
+                self.attribute_name(SENSOR, ESTIMATOR_STATE, LAST_OUTCOME),
+            ),
         ]
         return self.section(
             [

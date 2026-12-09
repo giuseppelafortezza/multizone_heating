@@ -5,14 +5,20 @@ pump starts today, minimum run time remaining.
 Per zone: forcing reason, current temperature, setpoint, applied setpoint
 (thermostat or boost temperature, 10.33), distance from the setpoint
 (``T - SP``, negative below it: 10.25, 10.26, 10.28); diagnostics (estimator,
-REQUIREMENTS 5): dead time, heating rate, measured on and off thresholds.
-Attic (only if configured): dead time and heating rate of each thermostat.
+REQUIREMENTS 5): dead time, heating rate, measured on and off thresholds,
+estimator state (10.34).
+Attic (only if configured): dead time, heating rate and estimator state of
+each thermostat.
+
+Every estimate also shows its last recorded value and time, and the estimator
+state shows the outcome of the last heating run (10.34).
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from datetime import datetime
 from itertools import combinations
 from typing import Any, override
 
@@ -45,7 +51,14 @@ from .entity import (
     attic_unique_id,
     thermostat_name,
 )
-from .estimator import Estimate, Quantity
+from .estimator import (
+    Estimate,
+    Measurement,
+    Quantity,
+    RunOutcome,
+    RunState,
+    SubjectStatus,
+)
 
 # Entities only read the controller: no parallel update limit needed
 PARALLEL_UPDATES = 0
@@ -57,6 +70,13 @@ ATTR_REASONS = "reasons"
 ATTR_DAYS = "days"
 ATTR_SAMPLES = "samples"
 ATTR_SOURCE = "source"
+# Estimator diagnostics (10.34)
+ATTR_LAST_VALUE = "last_value"
+ATTR_LAST_MEASURED = "last_measured"
+ATTR_RUN_START = "run_start"
+ATTR_LAST_OUTCOME = "last_outcome"
+ATTR_LAST_OUTCOME_TIME = "last_outcome_time"
+ATTR_LAST_RUN_MINUTES = "last_run_minutes"
 
 UNIT_CELSIUS_PER_HOUR = "°C/h"
 PLACEHOLDER_THERMOSTAT = "thermostat"
@@ -325,6 +345,47 @@ AIRLEAF_ESTIMATE_SENSORS: tuple[EstimateSensorDescription, ...] = (
     ),
 )
 
+# Estimator state (10.34): one per zone and one per attic thermostat
+_ESTIMATOR_STATE = {
+    "device_class": SensorDeviceClass.ENUM,
+    "options": [state.value for state in RunState],
+    "entity_category": EntityCategory.DIAGNOSTIC,
+}
+ZONE_ESTIMATOR_STATE_SENSOR = SensorEntityDescription(
+    key="estimator_state", translation_key="estimator_state", **_ESTIMATOR_STATE
+)
+AIRLEAF_ESTIMATOR_STATE_SENSOR = SensorEntityDescription(
+    key="estimator_state",
+    translation_key="airleaf_estimator_state",
+    **_ESTIMATOR_STATE,
+)
+
+
+def _isoformat(value: datetime | None) -> str | None:
+    """Return a datetime as an ISO string (None stays None)."""
+    return value.isoformat() if value is not None else None
+
+
+def estimator_status_attributes(status: SubjectStatus) -> dict[str, Any]:
+    """Attributes of the estimator state: current run and last outcome."""
+    outcome = status.last_outcome
+    return {
+        ATTR_RUN_START: _isoformat(status.run_start),
+        ATTR_LAST_OUTCOME: outcome.type.value if outcome is not None else None,
+        ATTR_LAST_OUTCOME_TIME: (
+            _isoformat(outcome.time) if outcome is not None else None
+        ),
+        ATTR_LAST_RUN_MINUTES: (
+            round(outcome.minutes, 1)
+            if outcome is not None and outcome.minutes is not None
+            else None
+        ),
+    }
+
+
+# Values of the last_outcome attribute (translated)
+OUTCOME_STATES: list[str] = [outcome.value for outcome in RunOutcome]
+
 
 def _remove_stale_airleaf_entities(
     hass: HomeAssistant, entry: MultizoneHeatingConfigEntry, config: ControllerConfig
@@ -336,7 +397,7 @@ def _remove_stale_airleaf_entities(
     expected = {
         attic_unique_id(attic.attic_id, climate, description.key)
         for climate in attic.climates
-        for description in AIRLEAF_ESTIMATE_SENSORS
+        for description in (*AIRLEAF_ESTIMATE_SENSORS, AIRLEAF_ESTIMATOR_STATE_SENSOR)
     }
     registry = er.async_get(hass)
     for registry_entry in er.async_entries_for_config_entry(registry, entry.entry_id):
@@ -376,21 +437,27 @@ async def async_setup_entry(
                     ZoneEstimateSensor(controller, description, zone_id)
                     for description in ZONE_ESTIMATE_SENSORS
                 ),
+                ZoneEstimatorStateSensor(
+                    controller, ZONE_ESTIMATOR_STATE_SENSOR, zone_id
+                ),
             ],
             config_subentry_id=zone_id,
         )
     _remove_stale_airleaf_entities(hass, entry, controller.config)
     if (attic := controller.config.attic) is not None:
-        async_add_entities(
-            (
-                AirLeafEstimateSensor(
-                    controller, description, climate, thermostat_name(hass, climate)
-                )
-                for climate in attic.climates
+        entities: list[SensorEntity] = []
+        for climate in attic.climates:
+            name = thermostat_name(hass, climate)
+            entities.extend(
+                AirLeafEstimateSensor(controller, description, climate, name)
                 for description in AIRLEAF_ESTIMATE_SENSORS
-            ),
-            config_subentry_id=attic.attic_id,
-        )
+            )
+            entities.append(
+                AirLeafEstimatorStateSensor(
+                    controller, AIRLEAF_ESTIMATOR_STATE_SENSOR, climate, name
+                )
+            )
+        async_add_entities(entities, config_subentry_id=attic.attic_id)
 
 
 class GlobalSensor(MultizoneHeatingEntity, SensorEntity):
@@ -466,6 +533,13 @@ class _EstimateMixin(MultizoneHeatingEntity, SensorEntity):
             self.entity_description.quantity
         )
 
+    def _last(self) -> Measurement | None:
+        if (cycle := self.cycle) is None:
+            return None
+        return cycle.last_measurements.get(self.subject, {}).get(
+            self.entity_description.quantity
+        )
+
     @property
     @override
     def native_value(self) -> StateType:
@@ -476,14 +550,68 @@ class _EstimateMixin(MultizoneHeatingEntity, SensorEntity):
     @property
     @override
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        """Return the days with data and the number of measurements."""
+        """Return days with data, measurements and the last measurement."""
         if self.cycle is None:
             return None
         estimate = self._estimate()
+        last = self._last()
         return {
             ATTR_DAYS: estimate.days if estimate is not None else 0,
             ATTR_SAMPLES: estimate.samples if estimate is not None else 0,
+            ATTR_LAST_VALUE: round(last.value, 3) if last is not None else None,
+            ATTR_LAST_MEASURED: _isoformat(last.time) if last is not None else None,
         }
+
+
+class _EstimatorStateMixin(MultizoneHeatingEntity, SensorEntity):
+    """State of the run measurement and outcome of the last run (10.34)."""
+
+    platform_domain = SENSOR_DOMAIN
+
+    @property
+    def subject(self) -> str:
+        """Return the estimator subject (zone id or climate entity id)."""
+        raise NotImplementedError
+
+    def _status(self) -> SubjectStatus | None:
+        if (cycle := self.cycle) is None:
+            return None
+        return cycle.estimator_status.get(self.subject)
+
+    @property
+    @override
+    def native_value(self) -> StateType:
+        """Return the state of the run measurement."""
+        status = self._status()
+        return status.state.value if status is not None else None
+
+    @property
+    @override
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return the start of the current run and the last outcome."""
+        if (status := self._status()) is None:
+            return None
+        return estimator_status_attributes(status)
+
+
+class _AirLeafNameMixin(MultizoneHeatingAtticEntity):
+    """Attic thermostat entity whose name includes the thermostat name."""
+
+    def __init__(
+        self,
+        controller: MultizoneHeatingController,
+        description: SensorEntityDescription,
+        climate: str,
+        name: str,
+    ) -> None:
+        """Initialize the sensor; ``name`` fills the entity name placeholder."""
+        super().__init__(controller, description, climate)
+        self._attr_translation_placeholders = {PLACEHOLDER_THERMOSTAT: name}
+
+    @property
+    def subject(self) -> str:
+        """Return the climate entity id."""
+        return self.climate
 
 
 class ZoneEstimateSensor(_EstimateMixin, MultizoneHeatingZoneEntity):
@@ -496,22 +624,19 @@ class ZoneEstimateSensor(_EstimateMixin, MultizoneHeatingZoneEntity):
         return self.zone_id
 
 
-class AirLeafEstimateSensor(_EstimateMixin, MultizoneHeatingAtticEntity):
+class AirLeafEstimateSensor(_AirLeafNameMixin, _EstimateMixin):
     """Estimator diagnostic of a thermostat of the attic."""
 
-    def __init__(
-        self,
-        controller: MultizoneHeatingController,
-        description: EstimateSensorDescription,
-        climate: str,
-        name: str,
-    ) -> None:
-        """Initialize the sensor; ``name`` fills the entity name placeholder."""
-        super().__init__(controller, description, climate)
-        self._attr_translation_placeholders = {PLACEHOLDER_THERMOSTAT: name}
+
+class ZoneEstimatorStateSensor(_EstimatorStateMixin, MultizoneHeatingZoneEntity):
+    """Estimator state of a zone."""
 
     @property
     @override
     def subject(self) -> str:
-        """Return the climate entity id."""
-        return self.climate
+        """Return the zone id."""
+        return self.zone_id
+
+
+class AirLeafEstimatorStateSensor(_AirLeafNameMixin, _EstimatorStateMixin):
+    """Estimator state of a thermostat of the attic."""

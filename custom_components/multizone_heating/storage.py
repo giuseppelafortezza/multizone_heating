@@ -12,7 +12,13 @@ Layout of the stored data (version 1)::
             "notify_system_state": bool,
         },
         "estimator": {            # daily aggregates, last 7 days (REQUIREMENTS 5)
-            "<subject>": {"<quantity>": {"YYYY-MM-DD": [sum, count]}},
+            "<subject>": {
+                "<quantity>": {"YYYY-MM-DD": [sum, count]},
+                # last value of each quantity and last run outcome (10.34)
+                "last": {"<quantity>": [value, "ISO datetime"]},
+                "outcome": {"type": str, "time": "ISO datetime",
+                            "minutes": float | None},
+            },
         },
         "notifications": {        # notification de-duplication (REQUIREMENTS 7)
             "sent": {"<anomaly key>": "ISO datetime"},  # last notified
@@ -22,7 +28,8 @@ Layout of the stored data (version 1)::
 
 Subjects are the zone subentry ids and the attic climate entity ids. The
 "estimator" (phase 6) and "notifications" (phase 7) keys are optional, so the
-version stays 1.
+version stays 1. The "last" and "outcome" keys of a subject (phase 12C) are
+not quantities: earlier versions skip them when loading.
 """
 
 from __future__ import annotations

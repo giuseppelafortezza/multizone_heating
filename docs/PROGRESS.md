@@ -655,7 +655,7 @@ Segnalazioni dell'utente in modalità osservazione (Controllo attivo spento): su
 - **Saturazione prima del filtro** (risposta 1): il surplus filtrato resta ≥ 0 e dopo un passaggio di nuvola risale subito, senza dover prima recuperare un valore negativo. Anche l'attributo `surplus` di "Boost attivo" e il log usano il valore saturato.
 
 #### Cosa resta
-- Commit 12A (utente), poi 12B (setpoint applicato) e 12C (diagnostica dello stimatore), infine la versione 0.1.3.
+- Commit 12A (utente), poi 12B (setpoint applicato) e 12C (diagnostica dello stimatore), infine la versione 0.1.3. *(12A e 12B committati dall'utente.)*
 
 #### Problemi aperti
 - Invariati rispetto alla Fase 11.
@@ -688,6 +688,51 @@ Segnalazioni dell'utente in modalità osservazione (Controllo attivo spento): su
 #### Cosa resta
 - Commit 12B (utente), poi 12C (diagnostica dello stimatore), infine la versione 0.1.3.
 - Dopo l'aggiornamento: rigenerare la dashboard con l'azione e controllare che la tile mostri la sorgente tradotta (la documentazione non dice se il frontend traduce i valori degli attributi in `state_content`).
+
+#### Problemi aperti
+- Invariati rispetto alla Fase 11.
+
+### 12C — Diagnostica dello stimatore
+
+#### Fatto
+- `estimator.py`:
+  - nuovi tipi `RunState` (`idle`, `waiting_rise`, `measuring_slope`, `not_measured`), `RunOutcome` (`recorded`, `slope_too_short`, `run_ended_no_rise`, `discarded_temperature`, `discarded_inputs`, `run_skipped`), `Measurement` (valore e istante), `Outcome` (esito, istante, minuti da t0) e `SubjectStatus`;
+  - `_record` salva anche l'ultima misura di ogni grandezza; ogni fine di accensione (registrata, troppo breve, senza salita, scartata, saltata) salva l'esito; `_discard` distingue temperatura e ingressi non disponibili;
+  - `last_measurements(subject)` e `status(subject)` (lo stato si ricava dalla misura in corso e dall'ultimo `heating` visto, nuovo campo di `_Tracker`);
+  - `as_dict` / `from_dict`: chiavi `last` e `outcome` per soggetto, accanto alle grandezze. I dati della 0.1.2 si leggono senza modifiche, e la 0.1.2 ignora le nuove chiavi (non sono grandezze). Valori non validi o date senza fuso orario sono scartati. Gli ultimi valori non vengono potati dopo 7 giorni; `retain` dimentica anche questi.
+- `controller.py`: `CycleData.last_measurements` e `CycleData.estimator_status`, calcolati a ogni ciclo.
+- `storage.py`: formato documentato.
+- `sensor.py`:
+  - attributi `last_value` / `last_measured` (ISO) su tutte le stime;
+  - sensore diagnostico ENUM **"Stato stimatore"** per zona (`estimator_state`) e per termostato della mansarda (`airleaf_estimator_state`, con il nome del termostato), con attributi `run_start`, `last_outcome`, `last_outcome_time`, `last_run_minutes`;
+  - `_AirLeafNameMixin` condiviso dai due sensori della mansarda;
+  - il sensore di stato della mansarda è incluso nella rimozione delle entità dei termostati tolti (10.18).
+- `entity.py`: `OBJECT_IDS["estimator_state"]`, `ATTIC_KEYS` con `estimator_state` (`…_zone_<zona>_estimator_state`, `…_attic_<termostato>_estimator_state`).
+- `dashboard.py`: nella card delle stime di ogni zona, riga "Stato stimatore" e riga attributo "Ultimo esito"; nella mansarda, riga "Stato stimatore {termostato}".
+- `icons.json`, `strings.json`, `translations/en.json`, `translations/it.json`: nomi, stati, attributi ed esiti in en/it; icone per stato.
+- `README.md`, `README.it.md`: "Come funziona" punto 7, tabella delle entità di zona, mansarda, nuova sezione "Stime e stato dello stimatore", contenuto della dashboard.
+- `docs/REQUIREMENTS.md`: chiarimento 10.34.
+- Test:
+  - `tests/test_estimator.py` (12 nuovi): stato e ultime misure lungo un'accensione registrata; esito di ogni accensione non registrata (7 casi parametrizzati); ripresa dopo un'accensione saltata; ultime soglie con media invariata; persistenza (formato, rilettura, potatura dopo 7 giorni, `retain`); dati della 0.1.2 e valori non validi.
+  - `tests/test_entities.py` (2 nuovi): accensione saltata all'avvio (`not_measured`, `run_skipped`, poi di nuovo `waiting_rise`); traduzioni di stati, esiti e attributi e icone. Il percorso completo delle stime controlla anche lo stato in ogni fase, `last_value` / `last_measured`, i dati salvati e il ripristino dopo la ricarica; nella mansarda nome, stato e categoria del nuovo sensore. Chiavi di zona e mansarda aggiornate.
+  - `tests/test_dashboard.py`: righe di stato ed esito (en/it), riga della mansarda.
+  - `tests/test_entity_ids.py`: nomi della mansarda per tutte le `ATTIC_KEYS`, id del nuovo sensore per zona e mansarda.
+
+#### Verifiche
+- `.venv/bin/ruff check .` → pulito; `.venv/bin/ruff format --check .` → pulito.
+- `.venv/bin/pytest` → **187 passed** (173 + 14 nuovi).
+
+#### Decisioni prese
+- **Entrambe le diagnostiche** (risposta 3): ultima misura sulle stime e sensore di stato.
+- **Nessun dettaglio in testo libero** (diverso dal piano, che prevedeva `last_outcome_detail`): sarebbe stato solo in inglese, contro la regola dei testi en/it. Al suo posto lo scarto è diviso in due esiti tradotti e c'è `last_run_minutes`. Il dettaglio resta nel log DEBUG.
+- **Stato `not_measured`** (in più rispetto al piano): senza di esso un'accensione saltata o scartata sembrerebbe `idle` mentre la valvola è aperta.
+- **Ultimi valori ed esiti persistenti e senza scadenza**: dopo un riavvio si vede ancora perché una zona è `unknown`, anche se l'ultima misura ha più di 7 giorni.
+- **Le soglie non producono esiti**: i fronti di `R_z` non sono accensioni; per le soglie basta `last_measured`. I fronti ignorati per cambio di setpoint restano solo nel log DEBUG.
+- **Orari come stringhe ISO** negli attributi (come `sun.sun`), uguali nel salvataggio e negli attributi.
+
+#### Cosa resta
+- Commit 12C (utente), poi il commit con la versione 0.1.3.
+- Dopo l'aggiornamento: rigenerare la dashboard; dopo qualche accensione controllare "Stato stimatore" e "Ultimo esito" delle zone che restano `unknown`.
 
 #### Problemi aperti
 - Invariati rispetto alla Fase 11.

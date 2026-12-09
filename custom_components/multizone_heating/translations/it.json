@@ -463,6 +463,12 @@
           },
           "samples": {
             "name": "Misure"
+          },
+          "last_value": {
+            "name": "Ultimo valore"
+          },
+          "last_measured": {
+            "name": "Ultima misura"
           }
         }
       },
@@ -474,6 +480,12 @@
           },
           "samples": {
             "name": "Misure"
+          },
+          "last_value": {
+            "name": "Ultimo valore"
+          },
+          "last_measured": {
+            "name": "Ultima misura"
           }
         }
       },
@@ -485,6 +497,12 @@
           },
           "samples": {
             "name": "Misure"
+          },
+          "last_value": {
+            "name": "Ultimo valore"
+          },
+          "last_measured": {
+            "name": "Ultima misura"
           }
         }
       },
@@ -496,6 +514,12 @@
           },
           "samples": {
             "name": "Misure"
+          },
+          "last_value": {
+            "name": "Ultimo valore"
+          },
+          "last_measured": {
+            "name": "Ultima misura"
           }
         }
       },
@@ -507,6 +531,12 @@
           },
           "samples": {
             "name": "Misure"
+          },
+          "last_value": {
+            "name": "Ultimo valore"
+          },
+          "last_measured": {
+            "name": "Ultima misura"
           }
         }
       },
@@ -518,6 +548,74 @@
           },
           "samples": {
             "name": "Misure"
+          },
+          "last_value": {
+            "name": "Ultimo valore"
+          },
+          "last_measured": {
+            "name": "Ultima misura"
+          }
+        }
+      },
+      "estimator_state": {
+        "name": "Stato stimatore",
+        "state": {
+          "idle": "Inattivo",
+          "waiting_rise": "In attesa della salita",
+          "measuring_slope": "Misura della velocità di riscaldamento",
+          "not_measured": "Accensione non misurata"
+        },
+        "state_attributes": {
+          "run_start": {
+            "name": "Inizio accensione"
+          },
+          "last_outcome": {
+            "name": "Ultimo esito",
+            "state": {
+              "recorded": "Registrata",
+              "slope_too_short": "Troppo breve per la velocità (solo tempo morto)",
+              "run_ended_no_rise": "Finita senza salita",
+              "discarded_temperature": "Scartata: temperatura non disponibile",
+              "discarded_inputs": "Scartata: valvola o pompa di calore non disponibile",
+              "run_skipped": "Saltata: già in corso all'avvio"
+            }
+          },
+          "last_outcome_time": {
+            "name": "Ora dell'ultimo esito"
+          },
+          "last_run_minutes": {
+            "name": "Durata ultima accensione (min)"
+          }
+        }
+      },
+      "airleaf_estimator_state": {
+        "name": "Stato stimatore {thermostat}",
+        "state": {
+          "idle": "Inattivo",
+          "waiting_rise": "In attesa della salita",
+          "measuring_slope": "Misura della velocità di riscaldamento",
+          "not_measured": "Accensione non misurata"
+        },
+        "state_attributes": {
+          "run_start": {
+            "name": "Inizio accensione"
+          },
+          "last_outcome": {
+            "name": "Ultimo esito",
+            "state": {
+              "recorded": "Registrata",
+              "slope_too_short": "Troppo breve per la velocità (solo tempo morto)",
+              "run_ended_no_rise": "Finita senza salita",
+              "discarded_temperature": "Scartata: temperatura non disponibile",
+              "discarded_inputs": "Scartata: valvola o pompa di calore non disponibile",
+              "run_skipped": "Saltata: già in corso all'avvio"
+            }
+          },
+          "last_outcome_time": {
+            "name": "Ora dell'ultimo esito"
+          },
+          "last_run_minutes": {
+            "name": "Durata ultima accensione (min)"
           }
         }
       }

@@ -19,7 +19,7 @@ from custom_components.multizone_heating.const import (
     SUBENTRY_ATTIC,
     SUBENTRY_ZONE,
 )
-from custom_components.multizone_heating.entity import OBJECT_IDS
+from custom_components.multizone_heating.entity import ATTIC_KEYS, OBJECT_IDS
 
 from .conftest import BASE_OPTIONS, VALVE_ACTUATOR, attic_input, zone_input
 from .test_controller import set_zone
@@ -89,7 +89,7 @@ def test_object_ids_are_the_english_names() -> None:
         assert OBJECT_IDS[key] == slugify(name), key
     # The attic names are the zone ones followed by the thermostat
     sensors = strings["sensor"]
-    for key in ("dead_time", "heating_rate"):
+    for key in ATTIC_KEYS:
         assert sensors[f"airleaf_{key}"]["name"] == f"{names[key]} {{thermostat}}"
 
 
@@ -123,6 +123,11 @@ async def test_new_entities_get_the_scheme_ids(hass: HomeAssistant) -> None:
     )
     assert ids[f"{attic}_climate.airleaf_2_dead_time"] == (
         f"sensor.{PREFIX}_attic_airleaf_2_dead_time"
+    )
+    # Estimator state (10.34)
+    assert ids[f"{zone}_estimator_state"] == f"sensor.{zone_prefix}_estimator_state"
+    assert ids[f"{attic}_climate.airleaf_2_estimator_state"] == (
+        f"sensor.{PREFIX}_attic_airleaf_2_estimator_state"
     )
     # Every id starts with the integration domain
     assert all(i.split(".", 1)[1].startswith(f"{PREFIX}_") for i in ids.values())

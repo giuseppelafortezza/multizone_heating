@@ -166,6 +166,18 @@ async def test_dashboard_with_grid_sensor_and_attic(hass: HomeAssistant) -> None
         f"sensor.{zone}_heating_rate",
         f"sensor.{zone}_measured_on_threshold",
         f"sensor.{zone}_measured_off_threshold",
+        f"sensor.{zone}_estimator_state",
+        f"sensor.{zone}_estimator_state",
+    ]
+    # Estimator state and outcome of the last run (10.34)
+    assert zone1["cards"][5]["entities"][-2:] == [
+        {"entity": f"sensor.{zone}_estimator_state", "name": "Estimator state"},
+        {
+            "type": "attribute",
+            "entity": f"sensor.{zone}_estimator_state",
+            "attribute": "last_outcome",
+            "name": "Last outcome",
+        },
     ]
     # Applied setpoint tile: value and source (10.33)
     applied = zone1["cards"][2]
@@ -186,10 +198,13 @@ async def test_dashboard_with_grid_sensor_and_attic(hass: HomeAssistant) -> None
     assert entity_ids(attic) == [
         f"sensor.{PREFIX}_attic_airleaf_1_dead_time",
         f"sensor.{PREFIX}_attic_airleaf_1_heating_rate",
+        f"sensor.{PREFIX}_attic_airleaf_1_estimator_state",
         f"sensor.{PREFIX}_attic_airleaf_2_dead_time",
         f"sensor.{PREFIX}_attic_airleaf_2_heating_rate",
+        f"sensor.{PREFIX}_attic_airleaf_2_estimator_state",
     ]
     assert attic["cards"][1]["entities"][0]["name"] == "Dead time AirLeaf Sala"
+    assert attic["cards"][1]["entities"][2]["name"] == "Estimator state AirLeaf Sala"
 
 
 async def test_dashboard_without_grid_sensor_and_attic(hass: HomeAssistant) -> None:
@@ -230,6 +245,10 @@ async def test_dashboard_in_italian_with_renamed_and_disabled_entities(
     assert zone1["cards"][2]["name"] == "Setpoint applicato"
     assert zone1["cards"][3]["name"] == "Distanza dal setpoint"
     assert zone1["cards"][5]["title"] == "Stime (media 7 giorni)"
+    assert [row["name"] for row in zone1["cards"][5]["entities"][-2:]] == [
+        "Stato stimatore",
+        "Ultimo esito",
+    ]
 
 
 async def test_dashboard_needs_a_loaded_entry(hass: HomeAssistant) -> None:

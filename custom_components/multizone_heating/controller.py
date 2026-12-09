@@ -145,8 +145,10 @@ from .estimator import (
     EstimatorEvent,
     EstimatorEventType,
     EstimatorResult,
+    Measurement,
     Quantity,
     Sample,
+    SubjectStatus,
 )
 from .notify import Notifier
 from .storage import (
@@ -373,13 +375,18 @@ class CycleData:
 
     ``estimates`` holds the exposed estimator values by subject (zone id or
     attic climate entity id); ``estimator_anomalies`` the "forced zone not
-    heating" anomalies of the cycle (REQUIREMENTS 5, 7).
+    heating" anomalies of the cycle (REQUIREMENTS 5, 7). ``last_measurements``
+    and ``estimator_status`` are the estimator diagnostics by subject (10.34).
     """
 
     state: EngineState
     decisions: Decisions
     estimates: Mapping[str, Mapping[Quantity, Estimate]] = field(default_factory=dict)
     estimator_anomalies: tuple[Anomaly, ...] = ()
+    last_measurements: Mapping[str, Mapping[Quantity, Measurement]] = field(
+        default_factory=dict
+    )
+    estimator_status: Mapping[str, SubjectStatus] = field(default_factory=dict)
 
     @property
     def anomalies(self) -> tuple[Anomaly, ...]:
@@ -578,6 +585,14 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
                 for subject in self.estimator_subjects
             },
             estimator_anomalies=estimation.anomalies,
+            last_measurements={
+                subject: self._estimator.last_measurements(subject)
+                for subject in self.estimator_subjects
+            },
+            estimator_status={
+                subject: self._estimator.status(subject)
+                for subject in self.estimator_subjects
+            },
         )
         await self._notifier.async_process(cycle)
         await self._async_save_if_changed()

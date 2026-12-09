@@ -463,6 +463,12 @@
           },
           "samples": {
             "name": "Measurements"
+          },
+          "last_value": {
+            "name": "Last value"
+          },
+          "last_measured": {
+            "name": "Last measured"
           }
         }
       },
@@ -474,6 +480,12 @@
           },
           "samples": {
             "name": "Measurements"
+          },
+          "last_value": {
+            "name": "Last value"
+          },
+          "last_measured": {
+            "name": "Last measured"
           }
         }
       },
@@ -485,6 +497,12 @@
           },
           "samples": {
             "name": "Measurements"
+          },
+          "last_value": {
+            "name": "Last value"
+          },
+          "last_measured": {
+            "name": "Last measured"
           }
         }
       },
@@ -496,6 +514,12 @@
           },
           "samples": {
             "name": "Measurements"
+          },
+          "last_value": {
+            "name": "Last value"
+          },
+          "last_measured": {
+            "name": "Last measured"
           }
         }
       },
@@ -507,6 +531,12 @@
           },
           "samples": {
             "name": "Measurements"
+          },
+          "last_value": {
+            "name": "Last value"
+          },
+          "last_measured": {
+            "name": "Last measured"
           }
         }
       },
@@ -518,6 +548,74 @@
           },
           "samples": {
             "name": "Measurements"
+          },
+          "last_value": {
+            "name": "Last value"
+          },
+          "last_measured": {
+            "name": "Last measured"
+          }
+        }
+      },
+      "estimator_state": {
+        "name": "Estimator state",
+        "state": {
+          "idle": "Idle",
+          "waiting_rise": "Waiting for the rise",
+          "measuring_slope": "Measuring the heating rate",
+          "not_measured": "Run not measured"
+        },
+        "state_attributes": {
+          "run_start": {
+            "name": "Run start"
+          },
+          "last_outcome": {
+            "name": "Last outcome",
+            "state": {
+              "recorded": "Recorded",
+              "slope_too_short": "Too short for the heating rate (dead time only)",
+              "run_ended_no_rise": "Ended without a rise",
+              "discarded_temperature": "Discarded: temperature unavailable",
+              "discarded_inputs": "Discarded: valve or heat pump unavailable",
+              "run_skipped": "Skipped: already in progress at start"
+            }
+          },
+          "last_outcome_time": {
+            "name": "Last outcome time"
+          },
+          "last_run_minutes": {
+            "name": "Last run duration (min)"
+          }
+        }
+      },
+      "airleaf_estimator_state": {
+        "name": "Estimator state {thermostat}",
+        "state": {
+          "idle": "Idle",
+          "waiting_rise": "Waiting for the rise",
+          "measuring_slope": "Measuring the heating rate",
+          "not_measured": "Run not measured"
+        },
+        "state_attributes": {
+          "run_start": {
+            "name": "Run start"
+          },
+          "last_outcome": {
+            "name": "Last outcome",
+            "state": {
+              "recorded": "Recorded",
+              "slope_too_short": "Too short for the heating rate (dead time only)",
+              "run_ended_no_rise": "Ended without a rise",
+              "discarded_temperature": "Discarded: temperature unavailable",
+              "discarded_inputs": "Discarded: valve or heat pump unavailable",
+              "run_skipped": "Skipped: already in progress at start"
+            }
+          },
+          "last_outcome_time": {
+            "name": "Last outcome time"
+          },
+          "last_run_minutes": {
+            "name": "Last run duration (min)"
           }
         }
       }

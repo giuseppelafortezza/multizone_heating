@@ -97,6 +97,24 @@
       },
       "airleaf_heating_rate": {
         "default": "mdi:thermometer-chevron-up"
+      },
+      "estimator_state": {
+        "default": "mdi:chart-timeline-variant",
+        "state": {
+          "idle": "mdi:sleep",
+          "waiting_rise": "mdi:timer-sand",
+          "measuring_slope": "mdi:chart-line-variant",
+          "not_measured": "mdi:minus-circle-outline"
+        }
+      },
+      "airleaf_estimator_state": {
+        "default": "mdi:chart-timeline-variant",
+        "state": {
+          "idle": "mdi:sleep",
+          "waiting_rise": "mdi:timer-sand",
+          "measuring_slope": "mdi:chart-line-variant",
+          "not_measured": "mdi:minus-circle-outline"
+        }
       }
     },
     "switch": {

@@ -12,8 +12,13 @@ from custom_components.multizone_heating.estimator import (
     Estimator,
     EstimatorEventType,
     EstimatorResult,
+    Measurement,
+    Outcome,
     Quantity,
+    RunOutcome,
+    RunState,
     Sample,
+    SubjectStatus,
     linear_slope,
 )
 
@@ -329,3 +334,210 @@ def test_not_heating_anomaly_only_when_forced_and_resolved_by_rise() -> None:
     assert est.update({Z: sample(29, 20.3, forced=True)}).anomalies == ()
     # The valve closes: no run, no anomaly
     assert feed(est, [sample(30, 20.3, heating=False, forced=True)]).anomalies == ()
+
+
+# ---------------------------------------------------------------------------
+# Diagnostics: run state, last outcome, last values (10.34)
+# ---------------------------------------------------------------------------
+
+
+def test_status_and_last_values_follow_a_recorded_run() -> None:
+    """idle -> waiting_rise -> measuring_slope -> idle with outcome recorded."""
+    est = Estimator()
+    samples = rising_run()
+    assert est.status(Z) == SubjectStatus()  # never seen: idle, no outcome
+
+    feed(est, samples[:2])  # t0 at cycle 1
+    assert est.status(Z) == SubjectStatus(RunState.WAITING_RISE, NOW + MIN)
+    feed(est, samples[2:16])  # rise confirmed at cycle 15
+    assert est.status(Z).state is RunState.MEASURING_SLOPE
+    assert est.last_measurements(Z) == {
+        Quantity.DEAD_TIME: Measurement(12.0, NOW + 15 * MIN)
+    }
+    feed(est, samples[16:])  # valve closes at cycle 34
+    status = est.status(Z)
+    assert status.state is RunState.IDLE
+    assert status.run_start is None
+    assert status.last_outcome == Outcome(RunOutcome.RECORDED, NOW + 34 * MIN, 33.0)
+    last = est.last_measurements(Z)[Quantity.HEATING_RATE]
+    assert last.value == pytest.approx(0.6)
+    assert last.time == NOW + 34 * MIN
+
+
+def _flat_run_ended(end: int) -> list[Sample]:
+    """Valve opens at cycle 1 and closes at ``end`` without any rise."""
+    samples = [sample(0, 20.0, heating=False)]
+    samples += [sample(i, 20.0) for i in range(1, end)]
+    samples.append(sample(end, 20.0, heating=False))
+    return samples
+
+
+def _with(samples: list[Sample], index: int, item: Sample) -> list[Sample]:
+    """Return a copy of ``samples`` with one sample replaced."""
+    samples = list(samples)
+    samples[index] = item
+    return samples
+
+
+@pytest.mark.parametrize(
+    ("samples", "expected", "state"),
+    [
+        # Valve closes without a rise after 10 min
+        (
+            _flat_run_ended(11),
+            Outcome(RunOutcome.NO_RISE, NOW + 11 * MIN, 10.0),
+            RunState.IDLE,
+        ),
+        # Rise confirmed but too few minutes of slope: dead time only
+        (
+            rising_run(end=24),
+            Outcome(RunOutcome.SLOPE_TOO_SHORT, NOW + 24 * MIN, 23.0),
+            RunState.IDLE,
+        ),
+        # Temperature unavailable during the run: discarded, then not measured
+        (
+            _with(rising_run()[:8], 5, sample(5, None)),
+            Outcome(RunOutcome.DISCARDED_TEMPERATURE, NOW + 5 * MIN, 4.0),
+            RunState.NOT_MEASURED,
+        ),
+        # Temperature unavailable at t0
+        (
+            [sample(0, 20.0, heating=False), sample(1, None)],
+            Outcome(RunOutcome.DISCARDED_TEMPERATURE, NOW + MIN, 0.0),
+            RunState.NOT_MEASURED,
+        ),
+        # Valve or heat pump unavailable during the run (idle while unknown)
+        (
+            _with(rising_run()[:6], 5, sample(5, 20.0, heating=None)),
+            Outcome(RunOutcome.DISCARDED_INPUTS, NOW + 5 * MIN, 4.0),
+            RunState.IDLE,
+        ),
+        (
+            _with(rising_run()[:8], 5, sample(5, 20.0, heating=None)),
+            Outcome(RunOutcome.DISCARDED_INPUTS, NOW + 5 * MIN, 4.0),
+            RunState.NOT_MEASURED,
+        ),
+        # Already heating at the first sample (restart)
+        (
+            rising_run()[1:5],
+            Outcome(RunOutcome.SKIPPED, NOW + MIN, None),
+            RunState.NOT_MEASURED,
+        ),
+    ],
+)
+def test_outcome_of_runs_not_fully_recorded(
+    samples: list[Sample], expected: Outcome, state: RunState
+) -> None:
+    """Every way a run ends is visible as the last outcome (10.34)."""
+    est = Estimator()
+    feed(est, samples)
+    status = est.status(Z)
+    assert status.last_outcome == expected
+    assert status.state is state
+    assert status.run_start is None
+
+
+def test_not_measured_until_the_valve_closes() -> None:
+    """After a skipped run the next clean run is measured again."""
+    est = Estimator()
+    feed(est, rising_run()[1:])  # skipped; the valve closes at cycle 34
+    assert est.status(Z) == SubjectStatus(
+        RunState.IDLE, None, Outcome(RunOutcome.SKIPPED, NOW + MIN)
+    )
+    feed(est, [sample(i, 20.0) for i in range(35, 37)])
+    assert est.status(Z) == SubjectStatus(
+        RunState.WAITING_RISE, NOW + 35 * MIN, Outcome(RunOutcome.SKIPPED, NOW + MIN)
+    )
+
+
+def test_threshold_last_values() -> None:
+    """Every threshold edge updates the last value, even if the mean is equal."""
+    est = Estimator()
+    feed(
+        est,
+        [
+            sample(0, 20.7, heating=False, setpoint=21.0, request=False),
+            sample(1, 20.5, heating=False, setpoint=21.0, request=True),
+            sample(2, 21.5, heating=False, setpoint=21.0, request=False),
+            sample(3, 20.5, heating=False, setpoint=21.0, request=True),
+        ],
+    )
+    assert est.last_measurements(Z) == {
+        Quantity.ON_THRESHOLD: Measurement(-0.5, NOW + 3 * MIN),
+        Quantity.OFF_THRESHOLD: Measurement(0.5, NOW + 2 * MIN),
+    }
+    on = est.estimate(Z, Quantity.ON_THRESHOLD, TODAY)
+    assert on is not None
+    assert (on.value, on.samples) == (-0.5, 2)
+    # Thresholds are not heating runs: no outcome
+    assert est.status(Z).last_outcome is None
+
+
+def test_last_values_and_outcome_persisted() -> None:
+    """Stored next to the aggregates, read back, kept after 7 days (10.34)."""
+    est = Estimator()
+    feed(est, rising_run())
+    data = est.as_dict()
+    assert set(data[Z]) == {"dead_time", "heating_rate", "last", "outcome"}
+    assert data[Z]["last"]["dead_time"] == [12.0, (NOW + 15 * MIN).isoformat()]
+    assert data[Z]["outcome"] == {
+        "type": "recorded",
+        "time": (NOW + 34 * MIN).isoformat(),
+        "minutes": 33.0,
+    }
+
+    restored = Estimator.from_dict(data)
+    assert restored.as_dict() == data
+    assert restored.status(Z) == SubjectStatus(
+        RunState.IDLE, None, Outcome(RunOutcome.RECORDED, NOW + 34 * MIN, 33.0)
+    )
+    assert restored.last_measurements(Z)[Quantity.DEAD_TIME] == Measurement(
+        12.0, NOW + 15 * MIN
+    )
+
+    # A week later the aggregates are pruned, the last values stay
+    week_later = TODAY + timedelta(days=7)
+    restored.update({Z: sample(40, 20.0, heating=False, today=week_later)})
+    assert set(restored.as_dict()[Z]) == {"last", "outcome"}
+    assert restored.estimates(Z, week_later) == {}
+    assert Quantity.DEAD_TIME in restored.last_measurements(Z)
+
+    # Removed subjects are forgotten
+    restored.retain([])
+    assert restored.as_dict() == {}
+    assert restored.status(Z) == SubjectStatus()
+
+
+def test_stored_data_without_last_values_and_invalid_values() -> None:
+    """Data of 0.1.2 (aggregates only) loads; invalid diagnostics are ignored."""
+    old = {Z: {"dead_time": {"2026-12-07": [10.0, 1]}}}
+    est = Estimator.from_dict(old)
+    assert est.as_dict() == old
+    assert est.last_measurements(Z) == {}
+    assert est.status(Z).last_outcome is None
+
+    time = "2026-12-07T10:00:00+00:00"
+    est = Estimator.from_dict(
+        {
+            Z: {
+                "last": {
+                    "dead_time": [10.0, time],
+                    "heating_rate": [True, time],
+                    "on_threshold": [0.5, "2026-12-07T10:00:00"],  # no time zone
+                    "off_threshold": [0.5],
+                    "unknown": [1.0, time],
+                },
+                "outcome": {"type": "exploded", "time": time},
+            },
+            "other": {
+                "last": "bad",
+                "outcome": {"type": "recorded", "time": "yesterday"},
+            },
+            "third": {"outcome": {"type": "run_skipped", "time": time, "minutes": "x"}},
+        }
+    )
+    assert est.last_measurements(Z) == {Quantity.DEAD_TIME: Measurement(10.0, NOW)}
+    assert est.status(Z).last_outcome is None
+    assert est.status("other") == SubjectStatus()
+    assert est.status("third").last_outcome == Outcome(RunOutcome.SKIPPED, NOW)
+    assert set(est.as_dict()) == {Z, "third"}

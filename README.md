@@ -64,7 +64,10 @@ A control cycle runs every 60 s (configurable, 10–120 s) and, in order:
    above its maximum temperature.
 7. **Estimator** (diagnostics only). For every zone and attic thermostat it
    measures dead time and heating rate, and for every zone the real switching
-   thresholds of the thermostat. The exposed values are 7-day means.
+   thresholds of the thermostat. The exposed values are 7-day means; every
+   estimate also shows its last measured value and when it was measured, and
+   the **Estimator state** sensor shows the measurement in progress and how
+   the last one ended.
 
 With **Control active** off, the integration still reads, computes,
 estimates, logs and notifies, but **sends no command**: the DEBUG log shows
@@ -234,15 +237,38 @@ Entity ids start with `multizone_heating_zone_<zone>_`, for example
 | Heating rate | `sensor…_heating_rate` | °C/h, diagnostic. 7-day mean. |
 | Measured on threshold | `sensor…_measured_on_threshold` | °C, diagnostic. Temperature − setpoint when the thermostat starts calling. |
 | Measured off threshold | `sensor…_measured_off_threshold` | °C, diagnostic. Temperature − setpoint when it stops calling. |
+| Estimator state | `sensor…_estimator_state` | Diagnostic. `Idle`, `Waiting for the rise`, `Measuring the heating rate` or `Run not measured` (see below). |
 
 ### Attic (only if configured)
 
-For every attic thermostat: **Dead time {thermostat}** and **Heating rate
-{thermostat}** (diagnostic), for example
+For every attic thermostat: **Dead time {thermostat}**, **Heating rate
+{thermostat}** and **Estimator state {thermostat}** (diagnostic), for example
 `sensor.multizone_heating_attic_airleaf_1_dead_time`.
 
+### Estimates and estimator state
+
 The estimates are `unknown` until the first valid measurement. Their
-attributes show the days with data and the number of measurements.
+attributes show the days with data, the number of measurements, and the
+**last value** (`last_value`) with its time (`last_measured`): the time
+changes at every new measurement, even when the 7-day mean does not (the
+thermostat thresholds are often always the same, for example −0.5 / +0.5).
+
+**Estimator state** tells why dead time and heating rate may stay `unknown`:
+
+| State | Meaning |
+|---|---|
+| Idle | Valve closed or heat pump off. |
+| Waiting for the rise | Valve open with the heat pump on: waiting for the temperature to rise (dead time). |
+| Measuring the heating rate | Dead time recorded; the heating rate is recorded when the valve closes or the heat pump stops. |
+| Run not measured | Heating, but this run is not measured (already in progress at start, or discarded): the next one starts after the valve closes. |
+
+Attributes: `run_start` (start of the run being measured) and the outcome of
+the last run: `last_outcome`, `last_outcome_time`, `last_run_minutes`. The
+outcome is one of: *Recorded* (dead time and heating rate), *Too short for
+the heating rate* (less than 15 minutes of rise: dead time only), *Ended
+without a rise*, *Discarded: temperature unavailable*, *Discarded: valve or
+heat pump unavailable*, *Skipped: already in progress at start*. Last values
+and last outcome are kept across restarts.
 
 ### Update from 0.1.1 or earlier
 
@@ -277,8 +303,10 @@ gauge, entities) and contains:
   source (thermostat or boost); distance from the setpoint
   as a gauge from −3 to +3 °C (blue below, green between the engage and
   release thresholds you configured, red above); setpoint, natural demand,
-  forced, forcing reason, valve open; the 7-day estimates;
-- **Attic** (only if configured): the estimates of its thermostats.
+  forced, forcing reason, valve open; the 7-day estimates with the estimator
+  state and the outcome of the last run;
+- **Attic** (only if configured): the estimates and the estimator state of
+  its thermostats.
 
 Titles are in the Home Assistant language; disabled entities are left out.
 Run the action again after adding or removing a zone.
