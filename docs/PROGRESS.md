@@ -13,7 +13,8 @@
 | 8 | Revisione, README, checklist | ✅ Completata |
 | 9 | Migliorie richieste dopo il primo uso: distanza con segno, temperatura attuale, stringhe generiche, Text 200 | ✅ Completata (commit `17e8f0d`) |
 | 10 | Esiti CI dopo il primo push: categoria nel manifest, `actions/checkout` su Node 24, repository non indicizzato, file locali esclusi, 0.1.1 | ✅ Completata (commit `ca153cb`) |
-| 11 | Nuovi sensori (setpoint, valvola, PdC), schema degli `entity_id` con migrazione, azione che genera la dashboard, icona, 0.1.2 | ✅ Completata (in attesa di commit; icona da generare dall'utente) |
+| 11 | Nuovi sensori (setpoint, valvola, PdC), schema degli `entity_id` con migrazione, azione che genera la dashboard, icona, 0.1.2 | ✅ Completata (commit `db21de2`) |
+| 12 | Correzioni dopo l'osservazione: surplus mai negativo (12A), setpoint applicato (12B), diagnostica dello stimatore (12C), 0.1.3 | ✅ Completata (commit `ff9b6ce`, `12ae314`, `0bdbb79`; versione in attesa di commit) |
 
 ---
 
@@ -731,8 +732,29 @@ Segnalazioni dell'utente in modalità osservazione (Controllo attivo spento): su
 - **Orari come stringhe ISO** negli attributi (come `sun.sun`), uguali nel salvataggio e negli attributi.
 
 #### Cosa resta
-- Commit 12C (utente), poi il commit con la versione 0.1.3.
+- Commit 12C (utente), poi il commit con la versione 0.1.3. *(12C committato dall'utente: `0bdbb79`.)*
 - Dopo l'aggiornamento: rigenerare la dashboard; dopo qualche accensione controllare "Stato stimatore" e "Ultimo esito" delle zone che restano `unknown`.
+
+#### Problemi aperti
+- Invariati rispetto alla Fase 11.
+
+### Versione 0.1.3
+
+#### Fatto
+- Versione **0.1.3** in `manifest.json` e `pyproject.toml`.
+- Commit della fase: 12A `ff9b6ce`, 12B `12ae314`, 12C `0bdbb79`.
+
+#### Verifiche
+- `.venv/bin/ruff check .` → pulito; `.venv/bin/ruff format --check .` → pulito.
+- `.venv/bin/pytest` → **187 passed**.
+
+#### Decisioni prese
+- **Nessuna migrazione**: la voce di configurazione resta 1.2 (nessuna nuova chiave nelle opzioni o nelle subentry) e i dati salvati della 0.1.2 si leggono senza modifiche (10.34). Le nuove entità (10.33, 10.34) vengono create al riavvio con gli `entity_id` dello schema 10.30.
+- **Nessuna nota di aggiornamento nei README**: dalla 0.1.2 non cambiano id né configurazione; basta rigenerare la dashboard per vedere le nuove card.
+
+#### Cosa resta
+- Utente: commit della versione, push, release/tag `v0.1.3` su GitHub.
+- Dopo l'aggiornamento sull'impianto: riavviare HA, rigenerare la dashboard con l'azione `multizone_heating.generate_dashboard`, controllare la sorgente tradotta nella tile "Setpoint applicato" (12B) e lo stato dello stimatore delle zone `unknown` (12C).
 
 #### Problemi aperti
 - Invariati rispetto alla Fase 11.
