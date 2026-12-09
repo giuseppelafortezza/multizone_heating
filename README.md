@@ -51,7 +51,8 @@ A control cycle runs every 60 s (configurable, 10–120 s) and, in order:
    but only after the minimum run time.
 5. **PV boost** (only with a grid exchange sensor). The surplus is computed as
    `−grid exchange + heat pump power` (the power counts only while the heat
-   pump runs) and filtered (τ = 10 min). The boost starts after the filtered
+   pump runs), never below 0 (importing from the grid means no surplus), and
+   filtered (τ = 10 min). The boost starts after the filtered
    surplus has stayed ≥ 1.5 kW for 5 min. It ends after the filtered surplus
    has stayed below 1.2 kW for 10 min. With the heat pump off, a boost also
    needs the next sunset to be at least the minimum run time away and,

@@ -648,6 +648,46 @@ def test_ema_filter_math_and_heat_pump_power() -> None:
     assert second.boost.ema_kw == pytest.approx(0.85 + alpha * (2.0 - 0.85))
 
 
+def test_surplus_saturated_at_zero_before_the_filter() -> None:
+    """Grid import: raw surplus 0, the filter decays towards 0 (10.32)."""
+    params = boost_params()
+    zones = {"living": zone(), "kitchen": zone()}
+    # Pump off, importing 2 kW: -2.0 -> 0
+    first = decide(
+        make_state(zones, pdc_on=False, grid_kw=2.0), params, EngineMemory(pdc_on=False)
+    )
+    assert first.boost.surplus_kw == 0.0
+    assert first.boost.ema_kw == 0.0
+    # Pump on, importing 3 kW: -3.0 + 1.35 -> 0
+    second = decide(
+        make_state(zones, now=NOW + MIN, grid_kw=3.0),
+        params,
+        replace(first.memory, pdc_on=True),
+    )
+    assert second.boost.surplus_kw == 0.0
+    assert second.boost.ema_kw == 0.0
+    # From a positive filtered value the filter decays towards 0, never below
+    memory = EngineMemory(pdc_on=True, ema_kw=1.0, ema_time=NOW - MIN)
+    result = run_boost_cycles(params, memory, 120, grid_kw=5.0)
+    assert result.boost.surplus_kw == 0.0
+    assert 0.0 <= result.boost.ema_kw < 0.001
+    assert result.boost.blocker is BoostBlocker.LOW_SURPLUS
+
+
+def test_stored_negative_filtered_surplus_starts_from_zero() -> None:
+    """A negative value stored before 0.1.3 is clamped to 0 (10.32)."""
+    params = boost_params()
+    memory = EngineMemory(pdc_on=False, ema_kw=-4.0, ema_time=NOW - MIN)
+    zones = {"living": zone(), "kitchen": zone()}
+    # Grid unavailable: the filter is frozen, but at 0
+    frozen = decide(make_state(zones, pdc_on=False, grid_kw=None), params, memory)
+    assert frozen.boost.ema_kw == 0.0
+    # Exporting 2 kW: rises from 0, as if the old value had never been stored
+    result = decide(make_state(zones, pdc_on=False, grid_kw=-2.0), params, memory)
+    alpha = 1 - math.exp(-60 / 600)
+    assert result.boost.ema_kw == pytest.approx(alpha * 2.0)
+
+
 def run_boost_cycles(params, memory, minutes, grid_kw, pdc_on=True, start=NOW, **kw):
     """Run ``minutes`` one-minute cycles with constant inputs."""
     result = None

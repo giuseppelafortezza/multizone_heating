@@ -440,7 +440,8 @@ async def test_boost_start_and_end_with_entities(
     assert state.attributes["sunset_check"] == "passed"
     assert state.attributes["cloud_check"] == "passed"
     assert state.attributes["start_delay_remaining"] is None
-    assert float(hass.states.get(surplus).state) == pytest.approx(-0.3)
+    # Importing 0.3 kW: saturated at 0, never negative (10.32)
+    assert float(hass.states.get(surplus).state) == 0.0
 
     # Strong export: the filtered surplus rises above 1.5 kW in a few minutes
     set_grid(hass, -4000)

@@ -55,7 +55,8 @@ Un ciclo di controllo gira ogni 60 s (configurabile, 10–120 s) e, nell'ordine:
    minimo.
 5. **Boost fotovoltaico** (solo con un sensore di scambio con la rete). Il
    surplus si calcola come `−scambio rete + potenza PdC` (la potenza conta
-   solo con la PdC accesa) e viene filtrato (τ = 10 min). Il boost parte dopo
+   solo con la PdC accesa), non scende mai sotto 0 (il prelievo dalla rete
+   vale surplus nullo) e viene filtrato (τ = 10 min). Il boost parte dopo
    che il surplus filtrato è rimasto ≥ 1,5 kW per 5 min. Finisce dopo che è
    rimasto sotto 1,2 kW per 10 min. A PdC spenta servono inoltre un tramonto
    lontano almeno quanto il tempo minimo e, se configurata, una nuvolosità

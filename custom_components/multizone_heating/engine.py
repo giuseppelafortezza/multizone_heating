@@ -425,8 +425,8 @@ class BoostInfo:
 
     enabled: bool = False
     active: bool = False
-    surplus_kw: float | None = None  # surplus_raw
-    ema_kw: float | None = None
+    surplus_kw: float | None = None  # surplus_raw, never negative (10.32)
+    ema_kw: float | None = None  # never negative (10.32)
     zones: tuple[str, ...] = ()
     sunset_check: CheckResult = CheckResult.DISABLED
     cloud_check: CheckResult = CheckResult.DISABLED
@@ -719,12 +719,17 @@ def _update_boost(
 
     now = state.now
     surplus: float | None = None
-    ema = memory.ema_kw
+    # Never negative (10.32): a value stored before 0.1.3 may still be
+    ema = max(0.0, memory.ema_kw) if memory.ema_kw is not None else None
     ema_time = memory.ema_time
     if state.grid_kw is None:
         anomalies.append(Anomaly(AnomalyType.GRID_UNAVAILABLE))
     else:
-        surplus = -state.grid_kw + (params.heat_pump_power_kw if pdc_on else 0.0)
+        # Saturated at 0 before the filter (10.32): importing from the grid
+        # means no surplus, not a negative one
+        surplus = max(
+            0.0, -state.grid_kw + (params.heat_pump_power_kw if pdc_on else 0.0)
+        )
         if ema is None or ema_time is None:
             ema = surplus
             ema_time = now

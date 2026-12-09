@@ -631,3 +631,31 @@ Richieste dell'utente (dopo la proposta in Plan mode): dashboard YAML con card s
 2. **Icona non ancora generata** (vedi sopra): finché `brand/` non esiste HA usa l'icona generica.
 3. **hassfest** con `services.yaml` senza campi e con la cartella `brand/`: da controllare al prossimo push.
 4. **Gauge con soglie decimali** (vedi Decisioni): verifica visiva sull'impianto.
+
+---
+
+## Fase 12 — Correzioni dopo l'osservazione sull'impianto
+
+Segnalazioni dell'utente in modalità osservazione (Controllo attivo spento): surplus negativo, nessuna indicazione del setpoint applicato, soglie misurate sempre uguali, stime `unknown` su alcune zone. Divisa in tre sottofasi, un commit ciascuna, più un commit finale con la versione 0.1.3. Risposte al piano: surplus azzerato prima del filtro; setpoint applicato senza sorgenti aggiuntive oltre termostato/boost; sottofase C con entrambe le diagnostiche dello stimatore; nessun errore sospetto nello stimatore (le cause dei punti 3 e 4 sono comportamenti previsti, spiegati nel piano).
+
+### 12A — Surplus mai negativo
+
+#### Fatto
+- `engine.py` (`_update_boost`): `surplus_raw = max(0, −scambio + P_pdc)` prima del filtro; l'EMA letta dalla memoria è portata a 0 se negativa (valori salvati dalle versioni precedenti). Commenti su `BoostInfo.surplus_kw` / `ema_kw`.
+- `tests/test_engine.py`: `test_surplus_saturated_at_zero_before_the_filter` (prelievo a PdC spenta e accesa, decadimento del filtro verso 0 senza scendere sotto), `test_stored_negative_filtered_surplus_starts_from_zero` (EMA negativa salvata: congelata a 0 senza rete, poi risale da 0).
+- `tests/test_boost.py`: con prelievo di 0,3 kW il surplus filtrato vale 0 (prima −0,3).
+- `README.md`, `README.it.md`: "Come funziona", punto 5.
+- `docs/REQUIREMENTS.md`: chiarimento 10.32.
+
+#### Verifiche
+- `.venv/bin/ruff check .` → pulito; `.venv/bin/ruff format --check .` → pulito.
+- `.venv/bin/pytest` → **163 passed** (161 + 2 nuovi).
+
+#### Decisioni prese
+- **Saturazione prima del filtro** (risposta 1): il surplus filtrato resta ≥ 0 e dopo un passaggio di nuvola risale subito, senza dover prima recuperare un valore negativo. Anche l'attributo `surplus` di "Boost attivo" e il log usano il valore saturato.
+
+#### Cosa resta
+- Commit 12A (utente), poi 12B (setpoint applicato) e 12C (diagnostica dello stimatore), infine la versione 0.1.3.
+
+#### Problemi aperti
+- Invariati rispetto alla Fase 11.
