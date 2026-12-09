@@ -12,7 +12,8 @@ Measurement of a heating run (one per valve opening):
   filtered temperature at t0. The filter is a moving median of the last 5
   readings (cycles without a temperature are not added to it).
 * **rise**: the filtered temperature stays ``>= T0 + step`` for 3 consecutive
-  cycles. The step is always 0.1 °C, the real sensor resolution (10.14).
+  cycles. The step is 0.2 °C: two sensor steps, so that a single 0.1 °C
+  oscillation is not taken for a rise (10.36).
 * **dead time** = time of the first of the 3 cycles - t0, recorded as soon as
   the rise is confirmed.
 * **slope** (°C/h): linear regression of the filtered temperature from the
@@ -20,6 +21,10 @@ Measurement of a heating run (one per valve opening):
   than 15 minutes of data.
 * a run whose temperature becomes unavailable is discarded; a run already in
   progress at the first sample (restart) is not measured (10.15).
+
+Anomaly "forced zone not heating" (REQUIREMENTS 7): a forced zone whose rise
+is not confirmed within a fixed 60 minutes from t0. The limit does not use the
+estimated dead time (10.35).
 
 Thermostat hysteresis (zones only): on an edge of ``R_z`` the raw
 ``T_z - SP_z`` is recorded as the on (off -> on) or off (on -> off) threshold.
@@ -48,17 +53,20 @@ import statistics
 from typing import Any
 
 from .const import (
-    DEFAULT_NO_HEAT_TIMEOUT_MINUTES,
-    DEFAULT_TEMPERATURE_STEP,
     ESTIMATOR_HISTORY_DAYS,
     ESTIMATOR_MEDIAN_WINDOW,
     ESTIMATOR_MIN_SLOPE_MINUTES,
     ESTIMATOR_RISE_CONFIRM_CYCLES,
+    ESTIMATOR_RISE_STEP,
+    NO_HEAT_TIMEOUT_MINUTES,
 )
 from .engine import Anomaly, AnomalyType
 
 # Tolerance for float comparisons of temperatures (readings have 0.1 °C steps)
 _EPSILON = 1e-6
+
+# Limit of the "forced zone not heating" anomaly, from t0 (10.35)
+NO_HEAT_TIMEOUT = timedelta(minutes=NO_HEAT_TIMEOUT_MINUTES)
 
 # Keys of a stored subject that are not quantities (10.34)
 KEY_LAST = "last"
@@ -239,7 +247,7 @@ class Estimator:
         self,
         aggregates: Mapping[str, Mapping[Quantity, Mapping[date, tuple[float, int]]]]
         | None = None,
-        step: float = DEFAULT_TEMPERATURE_STEP,
+        step: float = ESTIMATOR_RISE_STEP,
         *,
         last: Mapping[str, Mapping[Quantity, Measurement]] | None = None,
         outcomes: Mapping[str, Outcome] | None = None,
@@ -389,13 +397,6 @@ class Estimator:
             return SubjectStatus(RunState.NOT_MEASURED, None, outcome)
         return SubjectStatus(RunState.IDLE, None, outcome)
 
-    def no_heat_timeout(self, subject: str, today: date) -> timedelta:
-        """Return the "not heating" limit: 2 x estimated dead time, else 60 min."""
-        dead_time = self.estimate(subject, Quantity.DEAD_TIME, today)
-        if dead_time is None:
-            return timedelta(minutes=DEFAULT_NO_HEAT_TIMEOUT_MINUTES)
-        return timedelta(minutes=2 * dead_time.value)
-
     # -- Update --------------------------------------------------------------
 
     def update(self, samples: Mapping[str, Sample]) -> EstimatorResult:
@@ -516,15 +517,14 @@ class Estimator:
             run.points.clear()
 
         if sample.forced and not run.rise_confirmed:
-            limit = self.no_heat_timeout(subject, sample.today)
             elapsed = sample.now - run.t0
-            if elapsed > limit:
+            if elapsed > NO_HEAT_TIMEOUT:
                 anomalies.append(
                     Anomaly(
                         AnomalyType.ZONE_NOT_HEATING,
                         subject,
                         f"no rise after {_minutes(elapsed):.0f} min "
-                        f"(limit {_minutes(limit):.0f} min)",
+                        f"(limit {_minutes(NO_HEAT_TIMEOUT):.0f} min)",
                     )
                 )
 

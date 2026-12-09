@@ -56,6 +56,7 @@ OBJECT_IDS: Final[dict[str, str]] = {
     "filtered_surplus": "filtered_surplus",
     "heat_pump_starts_today": "heat_pump_starts_today",
     "min_run_remaining": "minimum_run_time_remaining",
+    "heat_pump_run_time": "heat_pump_running_time",
     "heat_pump_on": "heat_pump_on",
     "boost_active": "boost_active",
     "boost_available": "boost_available",

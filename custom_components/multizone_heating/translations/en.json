@@ -416,6 +416,9 @@
       "min_run_remaining": {
         "name": "Minimum run time remaining"
       },
+      "heat_pump_run_time": {
+        "name": "Heat pump running time"
+      },
       "force_reason": {
         "name": "Forcing reason",
         "state": {

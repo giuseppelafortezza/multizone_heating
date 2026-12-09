@@ -104,14 +104,16 @@ ATTIC_MIN_THERMOSTATS: Final = 1
 ATTIC_MAX_THERMOSTATS: Final = 3
 
 # Estimator (REQUIREMENTS section 5)
-DEFAULT_TEMPERATURE_STEP: Final = 0.1  # °C
+# Rise confirmed at T0 + 0.2 °C: one 0.1 °C sensor step is just noise (10.36)
+ESTIMATOR_RISE_STEP: Final = 0.2  # °C
 ESTIMATOR_MEDIAN_WINDOW: Final = 5
 ESTIMATOR_RISE_CONFIRM_CYCLES: Final = 3
 ESTIMATOR_MIN_SLOPE_MINUTES: Final = 15
 ESTIMATOR_HISTORY_DAYS: Final = 7
 
 # Anomalies (REQUIREMENTS sections 4.1, 7)
-DEFAULT_NO_HEAT_TIMEOUT_MINUTES: Final = 60
+# "Forced zone not heating": fixed limit, not based on the estimates (10.35)
+NO_HEAT_TIMEOUT_MINUTES: Final = 60
 # Valve status text of a zone: these keywords mean a fault
 VALVE_FAULT_KEYWORDS: Final = ("GUASTO", "ERRORE")
 

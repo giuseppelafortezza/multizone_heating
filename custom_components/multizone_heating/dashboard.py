@@ -205,6 +205,10 @@ class _Builder:
     def system_section(self) -> dict[str, Any]:
         rows = [
             *self.row(
+                self.global_id(SENSOR, "heat_pump_run_time"),
+                self.name(SENSOR, "heat_pump_run_time"),
+            ),
+            *self.row(
                 self.global_id(SENSOR, "min_run_remaining"),
                 self.name(SENSOR, "min_run_remaining"),
             ),

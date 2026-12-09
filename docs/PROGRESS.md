@@ -14,7 +14,8 @@
 | 9 | Migliorie richieste dopo il primo uso: distanza con segno, temperatura attuale, stringhe generiche, Text 200 | ✅ Completata (commit `17e8f0d`) |
 | 10 | Esiti CI dopo il primo push: categoria nel manifest, `actions/checkout` su Node 24, repository non indicizzato, file locali esclusi, 0.1.1 | ✅ Completata (commit `ca153cb`) |
 | 11 | Nuovi sensori (setpoint, valvola, PdC), schema degli `entity_id` con migrazione, azione che genera la dashboard, icona, 0.1.2 | ✅ Completata (commit `db21de2`) |
-| 12 | Correzioni dopo l'osservazione: surplus mai negativo (12A), setpoint applicato (12B), diagnostica dello stimatore (12C), 0.1.3 | ✅ Completata (commit `ff9b6ce`, `12ae314`, `0bdbb79`; versione in attesa di commit) |
+| 12 | Correzioni dopo l'osservazione: surplus mai negativo (12A), setpoint applicato (12B), diagnostica dello stimatore (12C), 0.1.3 | ✅ Completata (commit `ff9b6ce`, `12ae314`, `0bdbb79`, `36df494`) |
+| 13 | Anomalia "non si scalda" con limite fisso di 60 min, salita a +0,2 °C, sensore "Tempo di funzionamento PdC", 0.1.4 | ✅ Completata (in attesa di commit) |
 
 ---
 
@@ -758,3 +759,52 @@ Segnalazioni dell'utente in modalità osservazione (Controllo attivo spento): su
 
 #### Problemi aperti
 - Invariati rispetto alla Fase 11.
+
+---
+
+## Fase 13 — Anomalia "non si scalda", salita a 0,2 °C, tempo di funzionamento PdC
+
+Richieste dell'utente: (1) un sensore con il tempo da cui la PdC è accesa; (2) notifiche "la temperatura non è salita entro N min" con N anche di 3 minuti: non usare lo stimatore, limite fisso di 1 ora; (3) nello stimatore soglia di 0,2 °C per riconoscere la salita.
+
+### Causa delle notifiche dopo pochi minuti
+Il limite dell'anomalia era `2 × tempo morto stimato` (sez. 7, `Estimator.no_heat_timeout`). Con la salita confermata a +0,1 °C e sensori che oscillano di 0,1 °C, bastava un passo di rumore che restasse per 3 cicli (mediana su 5 campioni) per registrare un tempo morto di 1–2 minuti; la media dei 7 giorni scendeva e il limite diventava di 2–4 minuti.
+
+### Fatto
+- `const.py`: `DEFAULT_TEMPERATURE_STEP = 0.1` → `ESTIMATOR_RISE_STEP = 0.2`; `DEFAULT_NO_HEAT_TIMEOUT_MINUTES` → `NO_HEAT_TIMEOUT_MINUTES = 60` (non è più un valore di riserva).
+- `estimator.py` (sempre senza import di HA): passo di default 0,2 °C; tolto `no_heat_timeout()`; costante `NO_HEAT_TIMEOUT` (60 min da t0) usata per l'anomalia; docstring del modulo aggiornata.
+- `notify.py`: tolto il callback `no_heat_timeout` dal costruttore di `Notifier`; il testo dell'anomalia usa i 60 minuti fissi.
+- `controller.py`: tolto `_no_heat_timeout`; commento del DEBUG su `target_temp_step` (passo 0,2).
+- `sensor.py`: funzione `heat_pump_run_minutes` e sensore globale **"Tempo di funzionamento PdC"** (`heat_pump_run_time`, `duration`, min, precisione 0): `now − pdc_started` della memoria del motore, 0 a PdC spenta, `unknown` se accesa senza avvio noto.
+- `entity.py`: `OBJECT_IDS["heat_pump_run_time"] = "heat_pump_running_time"`.
+- `icons.json` (`mdi:timer-outline`), `strings.json`, `translations/en.json`, `translations/it.json` (nome del sensore).
+- `dashboard.py`: riga "Tempo di funzionamento PdC" nella sezione Sistema, prima del tempo minimo residuo.
+- `README.md`, `README.it.md`: punto 7 di "Come funziona" (salita a 0,2 °C), tabella delle entità globali, contenuto della dashboard, descrizione dell'anomalia "non si scalda".
+- `docs/REQUIREMENTS.md`: chiarimenti 10.35–10.37 (sezioni 1–8 invariate).
+- Versione **0.1.4** in `manifest.json` e `pyproject.toml`.
+- Test:
+  - `tests/test_estimator.py`: serie sintetica con gradino di 0,2 °C (tempo morto 12 min e pendenza 0,6 °C/h invariati); nuovo `test_rise_needs_two_tenths` (+0,1 °C costante non è salita, +0,2 °C sì); `test_not_heating_anomaly_ignores_the_estimated_dead_time` (tempo morto stimato di 1,5 min o 45 min: anomalia sempre e solo dopo 60 min) al posto del test sul doppio del tempo morto; test di risoluzione portato a 60 min.
+  - `tests/test_entities.py`: nuova chiave globale; `test_heat_pump_running_time` (0 a PdC spenta, 25 min dopo 25 cicli, valore mantenuto dopo la ricarica, di nuovo 0 allo spegnimento, unità, classe, nome); `test_heat_pump_run_minutes_unknown_start`; funzione `rise` con gradino di 0,2 °C.
+  - `tests/test_dashboard.py`, `tests/test_entity_ids.py`: nuovo id nella sezione Sistema e nello schema degli id.
+  - `tests/test_notify.py`: nuovo costruttore di `Notifier`.
+
+### Verifiche
+- `.venv/bin/ruff check .` → pulito; `.venv/bin/ruff format --check .` → pulito.
+- `.venv/bin/pytest` → **190 passed** (187 + 3 nuovi).
+- Nessuna nuova API di Home Assistant: il sensore usa `SensorDeviceClass.DURATION` e `UnitOfTime.MINUTES` come "Tempo minimo residuo".
+
+### Decisioni prese
+- **Approvazione dei requisiti**: le tre modifiche sono richieste esplicite dell'utente, registrate come 10.35–10.37; le sezioni 1–8 non cambiano.
+- **Tempo di funzionamento a PdC spenta = 0** (non `unknown`): il grafico resta continuo e torna a zero a ogni spegnimento. `unknown` solo nel caso anomalo di PdC accesa senza avvio.
+- **Stesso avvio del tempo minimo** (`pdc_started`, persistito): dopo un riavvio di HA il conteggio continua; se la PdC era accesa senza istante salvato si parte da `last_changed` dell'Attuatore valvole (4.2).
+- **Nessun attributo**: il valore è il sensore stesso; nessuna `state_class` (come "Tempo minimo residuo"), per non generare statistiche a lungo termine su un contatore che si azzera.
+- **Limite rimosso dallo stimatore anche nel codice**: il metodo `no_heat_timeout` e il callback verso le notifiche sono stati eliminati, così le stime non possono più influenzare il controllo né le notifiche.
+- **Aggregati salvati non azzerati**: i tempi morti misurati con il passo di 0,1 °C restano nella media dei 7 giorni finché non scadono. Non influenzano più nulla (solo diagnostica); dopo 7 giorni la media contiene solo misure con 0,2 °C.
+- **Nessuna migrazione**: nessuna nuova chiave di configurazione e nessun cambio nel formato salvato; il nuovo sensore viene creato al riavvio con l'id dello schema 10.30.
+
+### Cosa resta
+- Utente: commit, push, release/tag `v0.1.4`.
+- Dopo l'aggiornamento: riavviare HA, rigenerare la dashboard per avere la riga "Tempo di funzionamento PdC". I tempi morti dei prossimi giorni saranno un po' più lunghi di prima (salita a 0,2 °C).
+
+### Problemi aperti
+- Invariati rispetto alla Fase 11.
+- **Zone che scaldano molto lentamente**: con la salita a 0,2 °C, una zona che impiega più di 60 minuti a salire di 0,2 °C genera l'anomalia anche se scalda. Da osservare sull'impianto.

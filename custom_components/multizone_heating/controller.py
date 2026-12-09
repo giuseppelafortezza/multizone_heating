@@ -36,7 +36,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, override
 
 from homeassistant.components.climate import (
@@ -428,9 +428,7 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
         self._estimator = Estimator()
         self._temp_steps: dict[str, float | None] = {}  # climate -> step (log)
         # Notifications (REQUIREMENTS 7, phase 7)
-        self._notifier = Notifier(
-            hass, entry, self.config, self.switch_on, self._no_heat_timeout
-        )
+        self._notifier = Notifier(hass, entry, self.config, self.switch_on)
         # Log de-duplication
         self._active_anomalies: dict[str, Anomaly] = {}
         self._last_forced: dict[str, tuple[ForceReason, ...]] = {}
@@ -645,8 +643,8 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
     def _log_temp_step(self, climate: str) -> None:
         """DEBUG the ``target_temp_step`` of a thermostat when it changes.
 
-        Only informative: the rise is always confirmed with a 0.1 °C step,
-        the real sensor resolution (REQUIREMENTS 10.14).
+        Only informative: the rise is always confirmed with a fixed 0.2 °C
+        step (REQUIREMENTS 10.36).
         """
         step = self._float_attr(self._available(climate), ATTR_TARGET_TEMP_STEP)
         if climate in self._temp_steps and self._temp_steps[climate] == step:
@@ -658,10 +656,6 @@ class MultizoneHeatingController(DataUpdateCoordinator[CycleData]):
             step,
             self._estimator.step,
         )
-
-    def _no_heat_timeout(self, subject: str, today: date) -> timedelta:
-        """Return the "forced zone not heating" limit of a zone (notifications)."""
-        return self._estimator.no_heat_timeout(subject, today)
 
     def _subject_name(self, subject: str) -> str:
         """Return the zone name, or the attic climate entity id."""

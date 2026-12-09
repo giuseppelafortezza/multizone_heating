@@ -68,7 +68,10 @@ Un ciclo di controllo gira ogni 60 s (configurabile, 10–120 s) e, nell'ordine:
    forzata alla temperatura massima o sopra.
 7. **Stimatore** (solo diagnostica). Per ogni zona e ogni termostato della
    mansarda misura tempo morto e velocità di riscaldamento, e per ogni zona le
-   soglie reali di intervento del termostato. I valori esposti sono medie
+   soglie reali di intervento del termostato. La temperatura è considerata in
+   salita quando il valore filtrato resta almeno 0,2 °C sopra quello iniziale
+   per 3 cicli, così un singolo passo di 0,1 °C del sensore non viene scambiato
+   per una salita. I valori esposti sono medie
    degli ultimi 7 giorni; ogni stima mostra anche l'ultimo valore misurato e
    quando è stato misurato, e il sensore **Stato stimatore** mostra la misura
    in corso e come è finita l'ultima.
@@ -216,6 +219,7 @@ restano quelli di prima, come fa di solito Home Assistant.
 | Surplus filtrato | `sensor.multizone_heating_filtered_surplus` | kW. Solo con il sensore di rete. |
 | Accensioni PdC oggi | `sensor.multizone_heating_heat_pump_starts_today` | |
 | Tempo minimo residuo | `sensor.multizone_heating_minimum_run_time_remaining` | min. |
+| Tempo di funzionamento PdC | `sensor.multizone_heating_heat_pump_running_time` | min dall'accensione della pompa di calore, 0 quando è spenta. Stesso avvio del tempo minimo, mantenuto dopo un riavvio. |
 | Boost attivo | `binary_sensor.multizone_heating_boost_active` | Solo con il sensore di rete. Attributi: zone, surplus grezzo, controlli tramonto e nuvole. |
 | Boost disponibile | `binary_sensor.multizone_heating_boost_available` | Diagnostica, solo con il sensore di rete. Attributi: bloccato da, controlli, attesa residua all'avvio. |
 | Controllo attivo | `switch.multizone_heating_control_active` | Configurazione. **Spento alla prima installazione.** |
@@ -307,7 +311,8 @@ La dashboard usa solo le card standard (vista a sezioni, heading, tile,
 gauge, entities) e contiene:
 
 - **Sistema**: stato, Controllo attivo (tocca per attivarlo o disattivarlo),
-  pompa di calore accesa, tempo minimo residuo, accensioni di oggi;
+  pompa di calore accesa, tempo di funzionamento PdC, tempo minimo residuo,
+  accensioni di oggi;
 - **Fotovoltaico** (solo con il sensore di rete): surplus filtrato, boost
   attivo, boost disponibile, bloccato da, attesa residua all'avvio, zone in
   boost;
@@ -337,8 +342,8 @@ della sua categoria. Le notifiche partono anche con Controllo attivo spento.
   scalda.
 
   Una zona "non si scalda" quando è forzata, la sua valvola è aperta, la PdC è
-  accesa e la temperatura non è salita entro il doppio del tempo morto stimato
-  (60 min se non c'è ancora una stima).
+  accesa e la temperatura non è salita (+0,2 °C) entro 60 minuti fissi
+  dall'apertura della valvola. Il limite non dipende dalle stime.
 
   Le anomalie dello stesso ciclo arrivano in un unico messaggio. Un'anomalia
   viene notificata quando compare, poi ripetuta ogni intervallo di ripetizione

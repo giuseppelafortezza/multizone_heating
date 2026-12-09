@@ -64,7 +64,9 @@ A control cycle runs every 60 s (configurable, 10–120 s) and, in order:
    above its maximum temperature.
 7. **Estimator** (diagnostics only). For every zone and attic thermostat it
    measures dead time and heating rate, and for every zone the real switching
-   thresholds of the thermostat. The exposed values are 7-day means; every
+   thresholds of the thermostat. The temperature counts as rising when its
+   filtered value stays at least 0.2 °C above the start for 3 cycles, so a
+   single 0.1 °C sensor step is not taken for a rise. The exposed values are 7-day means; every
    estimate also shows its last measured value and when it was measured, and
    the **Estimator state** sensor shows the measurement in progress and how
    the last one ended.
@@ -207,6 +209,7 @@ as they are, as usual in Home Assistant.
 | Filtered surplus | `sensor.multizone_heating_filtered_surplus` | kW. Only with a grid sensor. |
 | Heat pump starts today | `sensor.multizone_heating_heat_pump_starts_today` | |
 | Minimum run time remaining | `sensor.multizone_heating_minimum_run_time_remaining` | min. |
+| Heat pump running time | `sensor.multizone_heating_heat_pump_running_time` | min since the heat pump started, 0 when it is off. Same start as the minimum run time, kept across restarts. |
 | Boost active | `binary_sensor.multizone_heating_boost_active` | Only with a grid sensor. Attributes: zones, raw surplus, sunset and cloud checks. |
 | Boost available | `binary_sensor.multizone_heating_boost_available` | Diagnostic, only with a grid sensor. Attributes: blocked by, checks, start delay remaining. |
 | Control active | `switch.multizone_heating_control_active` | Config. **Off at the first installation.** |
@@ -295,8 +298,8 @@ from your configuration and the real entity ids:
 The dashboard uses only the standard cards (sections view, heading, tile,
 gauge, entities) and contains:
 
-- **System**: state, Control active (tap to toggle), heat pump on, minimum
-  run time remaining, starts today;
+- **System**: state, Control active (tap to toggle), heat pump on, heat pump
+  running time, minimum run time remaining, starts today;
 - **Photovoltaics** (only with a grid sensor): filtered surplus, boost
   active, boost available, blocked by, start delay remaining, zones in boost;
 - **one section per zone**: current temperature; applied setpoint with its
@@ -325,8 +328,8 @@ active is off.
   minimum run time (with the cause), forced zone not heating.
 
   A zone is "not heating" when it is forced, its valve is open, the heat pump
-  is on and its temperature has not risen within twice its estimated dead
-  time (60 min without an estimate).
+  is on and its temperature has not risen (+0.2 °C) within a fixed 60 minutes
+  from the valve opening. The limit does not depend on the estimates.
 
   Anomalies of the same cycle are grouped in one message. An anomaly is sent
   when it appears, then repeated every repeat interval while it stays active.

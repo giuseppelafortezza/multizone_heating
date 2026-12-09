@@ -65,10 +65,10 @@ def types(result: EstimatorResult) -> list[EstimatorEventType]:
 
 
 def rising_run(rise_at: int = 11, end: int = 34) -> list[Sample]:
-    """Off at cycle 0, heating from 1; flat 20.0 then +0.01 °C/min from rise_at."""
+    """Off at cycle 0, heating from 1; flat 20.0, at rise_at 20.2 then +0.01/min."""
     samples = [sample(0, 20.0, heating=False)]
     for i in range(1, end):
-        t = 20.0 if i < rise_at else round(20.1 + 0.01 * (i - rise_at), 3)
+        t = 20.0 if i < rise_at else round(20.2 + 0.01 * (i - rise_at), 3)
         samples.append(sample(i, t))
     samples.append(sample(end, 20.5, heating=False))
     return samples
@@ -105,7 +105,7 @@ def test_linear_slope() -> None:
 
 
 def test_dead_time_and_slope_on_synthetic_run() -> None:
-    """t0 at cycle 1; the median reaches T0 + 0.1 at cycle 13 -> 12 min."""
+    """t0 at cycle 1; the median reaches T0 + 0.2 at cycle 13 -> 12 min."""
     est = Estimator()
     result = feed(est, rising_run())
 
@@ -132,6 +132,24 @@ def test_oscillation_of_one_step_does_not_confirm_the_rise() -> None:
     assert est.estimates(Z, TODAY) == {}
 
 
+def test_rise_needs_two_tenths() -> None:
+    """A steady +0.1 °C is not a rise; +0.2 °C is (10.36)."""
+    est = Estimator()
+    assert est.step == pytest.approx(0.2)
+    samples = [sample(0, 20.0, heating=False), sample(1, 20.0)]
+    samples += [sample(i, 20.1) for i in range(2, 30)]
+    samples.append(sample(30, 20.1, heating=False))
+    result = feed(est, samples)
+    assert recorded(result, Quantity.DEAD_TIME) == []
+    assert EstimatorEventType.RUN_ENDED_NO_RISE in types(result)
+
+    est = Estimator()
+    samples = [sample(40, 20.0, heating=False), sample(41, 20.0)]
+    samples += [sample(i, 20.2) for i in range(42, 50)]
+    # Median >= 20.2 from cycle 44 (3 of 5 readings): dead time 3 min
+    assert recorded(feed(est, samples), Quantity.DEAD_TIME) == [3.0]
+
+
 def test_slope_discarded_with_less_than_15_minutes() -> None:
     """Rise confirmed but the valve closes 10 min later: dead time only."""
     est = Estimator()
@@ -155,7 +173,7 @@ def test_temperature_unavailable_discards_the_run() -> None:
     # Next run, after a few cycles with the valve closed, is measured again
     later = [sample(i, 20.0, heating=False) for i in range(100, 105)]
     later += [sample(i, 20.0) for i in range(105, 115)]
-    later += [sample(i, round(20.1 + 0.01 * (i - 115), 3)) for i in range(115, 125)]
+    later += [sample(i, round(20.2 + 0.01 * (i - 115), 3)) for i in range(115, 125)]
     assert recorded(feed(est, later), Quantity.DEAD_TIME) == [12.0]
 
 
@@ -314,26 +332,33 @@ def test_not_heating_anomaly_after_60_min_without_estimate() -> None:
     assert "limit 60 min" in (result.anomalies[0].detail or "")
 
 
-def test_not_heating_anomaly_uses_twice_the_dead_time() -> None:
-    est = Estimator.from_dict({Z: {"dead_time": {"2026-12-07": [10.0, 1]}}})
-    assert est.no_heat_timeout(Z, TODAY) == timedelta(minutes=20)
-    result = feed(est, flat_forced_run(21))
+def test_not_heating_anomaly_ignores_the_estimated_dead_time() -> None:
+    """Fixed 60 min limit even with a short estimated dead time (10.35)."""
+    est = Estimator.from_dict({Z: {"dead_time": {"2026-12-07": [1.5, 1]}}})
+    # 2 x 1.5 min would have been 3 min: no anomaly before 60 min
+    assert feed(est, flat_forced_run(60)[:-1]).anomalies == ()
+    est = Estimator.from_dict({Z: {"dead_time": {"2026-12-07": [1.5, 1]}}})
+    result = feed(est, flat_forced_run(60))
     assert [a.type for a in result.anomalies] == [AnomalyType.ZONE_NOT_HEATING]
+    assert "limit 60 min" in (result.anomalies[0].detail or "")
+    # A long estimated dead time does not extend it either
+    est = Estimator.from_dict({Z: {"dead_time": {"2026-12-07": [45.0, 1]}}})
+    assert feed(est, flat_forced_run(60)).anomalies != ()
 
 
 def test_not_heating_anomaly_only_when_forced_and_resolved_by_rise() -> None:
-    est = Estimator.from_dict({Z: {"dead_time": {"2026-12-07": [5.0, 1]}}})
-    assert feed(est, flat_forced_run(30, forced=False)).anomalies == ()
+    est = Estimator()
+    assert feed(est, flat_forced_run(70, forced=False)).anomalies == ()
 
-    est = Estimator.from_dict({Z: {"dead_time": {"2026-12-07": [5.0, 1]}}})
-    samples = flat_forced_run(20)
+    est = Estimator()
+    samples = flat_forced_run(60)
     assert feed(est, samples).anomalies != ()
     # The temperature rises: the rise is confirmed, the anomaly disappears
-    rise = [sample(i, 20.3, forced=True) for i in range(23, 29)]
+    rise = [sample(i, 20.3, forced=True) for i in range(63, 69)]
     assert recorded(feed(est, rise), Quantity.DEAD_TIME) != []
-    assert est.update({Z: sample(29, 20.3, forced=True)}).anomalies == ()
+    assert est.update({Z: sample(69, 20.3, forced=True)}).anomalies == ()
     # The valve closes: no run, no anomaly
-    assert feed(est, [sample(30, 20.3, heating=False, forced=True)]).anomalies == ()
+    assert feed(est, [sample(70, 20.3, heating=False, forced=True)]).anomalies == ()
 
 
 # ---------------------------------------------------------------------------

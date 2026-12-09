@@ -6,6 +6,7 @@ import json
 import logging
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
@@ -35,6 +36,7 @@ from custom_components.multizone_heating.sensor import (
     OUTCOME_STATES,
     REASON_STATES,
     applied_setpoint,
+    heat_pump_run_minutes,
     reason_state,
 )
 from custom_components.multizone_heating.storage import storage_key
@@ -49,6 +51,7 @@ GLOBAL_KEYS = {
     ("sensor", "system_state"),
     ("sensor", "heat_pump_starts_today"),
     ("sensor", "min_run_remaining"),
+    ("sensor", "heat_pump_run_time"),
     ("switch", "control_active"),
     ("switch", "notifications"),
     ("switch", "notify_boost"),
@@ -424,6 +427,48 @@ async def test_states_follow_the_cycle(
     assert float(state(hass, remaining.entity_id).state) == 0
 
 
+async def test_heat_pump_running_time(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, entry: MockConfigEntry
+) -> None:
+    """Minutes since the heat pump started; 0 when it is off (10.37)."""
+    hass.states.async_set(VALVE_ACTUATOR, STATE_OFF)
+    set_zone(hass, 1)
+    set_zone(hass, 2)
+    await setup(hass, entry)
+    run_time = global_id(hass, entry, "sensor", "heat_pump_run_time")
+    assert run_time == "sensor.multizone_heating_heat_pump_running_time"
+    assert float(state(hass, run_time).state) == 0
+    assert state(hass, run_time).attributes["unit_of_measurement"] == "min"
+    assert state(hass, run_time).attributes["device_class"] == "duration"
+    assert state(hass, run_time).name == "Multizone Heating Heat pump running time"
+
+    # Start at this cycle, then 25 minutes of running
+    hass.states.async_set(VALVE_ACTUATOR, STATE_ON)
+    await tick(hass, entry, freezer)
+    assert float(state(hass, run_time).state) == 0
+    for _ in range(25):
+        await tick(hass, entry, freezer)
+    assert float(state(hass, run_time).state) == pytest.approx(25.0)
+
+    # The start survives a reload (persisted, REQUIREMENTS 4.2)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    await tick(hass, entry, freezer)
+    assert float(state(hass, run_time).state) == pytest.approx(26.0)
+
+    # Heat pump off: back to 0
+    hass.states.async_set(VALVE_ACTUATOR, STATE_OFF)
+    await tick(hass, entry, freezer)
+    assert float(state(hass, run_time).state) == 0
+
+
+def test_heat_pump_run_minutes_unknown_start() -> None:
+    """Heat pump on without a known start: unknown, not 0."""
+    decisions = Mock(pdc_on=True, memory=Mock(pdc_started=None))
+    cycle = Mock(decisions=decisions)
+    assert heat_pump_run_minutes(cycle) is None
+
+
 async def test_zone_temperature_and_setpoint_distance(
     hass: HomeAssistant, entry: MockConfigEntry
 ) -> None:
@@ -596,8 +641,8 @@ async def tick(
 
 
 def rise(i: int) -> float:
-    """Flat 20.0 until cycle 10, then +0.01 °C/min (dead time 12 min)."""
-    return 20.0 if i < 11 else round(20.1 + 0.01 * (i - 11), 3)
+    """Flat 20.0 until cycle 10, then 20.2 +0.01 °C/min (dead time 12 min)."""
+    return 20.0 if i < 11 else round(20.2 + 0.01 * (i - 11), 3)
 
 
 async def test_estimates_measured_stored_and_restored(
@@ -644,7 +689,7 @@ async def test_estimates_measured_stored_and_restored(
     for i in range(2, 34):
         set_temperature(hass, "climate.zone_1", rise(i))
         await tick(hass, entry, freezer)
-        if i == 15:  # third cycle above T0 + 0.1: dead time recorded now
+        if i == 15:  # third cycle above T0 + 0.2: dead time recorded now
             dead_time_recorded = dt_util.utcnow()
     assert float(state(hass, dead_time).state) == 12.0
     assert state(hass, dead_time).attributes["days"] == 1

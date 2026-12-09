@@ -117,6 +117,9 @@ async def test_new_entities_get_the_scheme_ids(hass: HomeAssistant) -> None:
     assert ids[f"{entry_id}_min_run_remaining"] == (
         f"sensor.{PREFIX}_minimum_run_time_remaining"
     )
+    assert ids[f"{entry_id}_heat_pump_run_time"] == (
+        f"sensor.{PREFIX}_heat_pump_running_time"
+    )
     assert ids[f"{entry_id}_heat_pump_on"] == f"binary_sensor.{PREFIX}_heat_pump_on"
     assert ids[f"{entry_id}_notify_anomalies"] == (
         f"switch.{PREFIX}_anomaly_notifications"

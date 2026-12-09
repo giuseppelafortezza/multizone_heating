@@ -34,7 +34,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.const import ATTR_ENTITY_ID
@@ -51,6 +51,7 @@ from .const import (
     DEFAULT_NOTIFY_REPEAT_MINUTES,
     DOMAIN,
     LOGGER,
+    NO_HEAT_TIMEOUT_MINUTES,
     NOTIFY_ATTR_MESSAGE,
     NOTIFY_ATTR_TITLE,
     NOTIFY_CALL_TIMEOUT,
@@ -101,14 +102,12 @@ class Notifier:
         entry: MultizoneHeatingConfigEntry,
         config: ControllerConfig,
         switch_on: Callable[[str], bool],
-        no_heat_timeout: Callable[[str, date], timedelta],
     ) -> None:
         """Initialize the notifier from the entry options."""
         self.hass = hass
         self._entry = entry
         self._config = config
         self._switch_on = switch_on
-        self._no_heat_timeout = no_heat_timeout
         options = entry.options
         self.services: tuple[str, ...] = tuple(options.get(CONF_NOTIFY_SERVICES) or ())
         self.entities: tuple[str, ...] = tuple(options.get(CONF_NOTIFY_ENTITIES) or ())
@@ -329,11 +328,11 @@ class Notifier:
                     key, cause=texts.common(f"min_run_cause_{cause.value}")
                 )
             case AnomalyType.ZONE_NOT_HEATING if zone_id is not None:
-                limit = self._no_heat_timeout(zone_id, cycle.state.today)
+                # Fixed limit, not based on the estimates (10.35)
                 return texts.common(
                     key,
                     zone=name,
-                    minutes=texts.number(limit.total_seconds() / 60, 0),
+                    minutes=texts.number(NO_HEAT_TIMEOUT_MINUTES, 0),
                 )
             case AnomalyType.ALL_ZONES_UNAVAILABLE:
                 return texts.common(key)

@@ -127,6 +127,7 @@ async def test_dashboard_with_grid_sensor_and_attic(hass: HomeAssistant) -> None
         f"sensor.{PREFIX}_system_state",
         f"switch.{PREFIX}_control_active",
         f"binary_sensor.{PREFIX}_heat_pump_on",
+        f"sensor.{PREFIX}_heat_pump_running_time",
         f"sensor.{PREFIX}_minimum_run_time_remaining",
         f"sensor.{PREFIX}_heat_pump_starts_today",
     ]

@@ -1,7 +1,7 @@
 """Sensors (REQUIREMENTS 7, phases 4, 6 and 11).
 
 Global: system state, filtered surplus (only with a grid sensor, 10.2), heat
-pump starts today, minimum run time remaining.
+pump starts today, minimum run time remaining, heat pump running time (10.37).
 Per zone: forcing reason, current temperature, setpoint, applied setpoint
 (thermostat or boost temperature, 10.33), distance from the setpoint
 (``T - SP``, negative below it: 10.25, 10.26, 10.28); diagnostics (estimator,
@@ -110,6 +110,22 @@ REASON_STATES: list[str] = [REASON_NONE] + [
 def _minutes(cycle: CycleData) -> float:
     """Return the minimum run time remaining in minutes (1 decimal)."""
     return round(cycle.decisions.min_run_remaining.total_seconds() / 60, 1)
+
+
+def heat_pump_run_minutes(cycle: CycleData) -> float | None:
+    """Return the minutes since the heat pump started (10.37).
+
+    0 with the heat pump off; ``None`` (unknown) if it is on but the start is
+    not known. The start is the one of the minimum run time (REQUIREMENTS
+    4.2), so it survives a restart of Home Assistant.
+    """
+    decisions = cycle.decisions
+    if not decisions.pdc_on:
+        return 0.0
+    started = decisions.memory.pdc_started
+    if started is None:
+        return None
+    return round(max(0.0, (cycle.state.now - started).total_seconds() / 60), 1)
 
 
 def _system_state_attributes(
@@ -222,6 +238,14 @@ GLOBAL_SENSORS: tuple[GlobalSensorDescription, ...] = (
         native_unit_of_measurement=UnitOfTime.MINUTES,
         suggested_display_precision=0,
         value_fn=_minutes,
+    ),
+    GlobalSensorDescription(
+        key="heat_pump_run_time",
+        translation_key="heat_pump_run_time",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        suggested_display_precision=0,
+        value_fn=heat_pump_run_minutes,
     ),
 )
 

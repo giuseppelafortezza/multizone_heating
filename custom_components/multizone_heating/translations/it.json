@@ -416,6 +416,9 @@
       "min_run_remaining": {
         "name": "Tempo minimo residuo"
       },
+      "heat_pump_run_time": {
+        "name": "Tempo di funzionamento PdC"
+      },
       "force_reason": {
         "name": "Ragione forzatura",
         "state": {

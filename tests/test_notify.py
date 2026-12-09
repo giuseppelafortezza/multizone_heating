@@ -408,7 +408,6 @@ async def test_restore_invalid_data(
         entry,
         None,  # type: ignore[arg-type]
         lambda _key: True,
-        lambda _subject, _today: MINUTE,
     )
     notifier.restore(
         {"sent": {"a": "not a date", "b": 3, "c": "2026-12-07T10:00:00"}, "state": 5}
