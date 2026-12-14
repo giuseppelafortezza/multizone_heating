@@ -133,6 +133,17 @@ async def test_user_flow_full_with_validation(hass: HomeAssistant) -> None:
     )
     assert result["errors"] == {CONF_NOTIFY_SERVICES: "invalid_notify_service"}
 
+    # REQUIREMENTS 10.38: same target as action and entity would notify twice.
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            CONF_NOTIFY_SERVICES: ["notify.mobile_app_phone"],
+            CONF_NOTIFY_ENTITIES: ["notify.mobile_app_phone"],
+        },
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "duplicate_notify_target"}
+
     with patch(ENTRY_SETUP, return_value=True):
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"],
@@ -270,6 +281,44 @@ async def test_options_notifications(
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert mock_entry.options[CONF_NOTIFY_SERVICES] == ["notify.mobile_app_phone"]
     assert mock_entry.options[CONF_NOTIFY_REPEAT] == 15
+
+
+async def test_options_notifications_duplicate_target(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    """A target selected as action and entity is refused (REQUIREMENTS 10.38)."""
+    await _setup(hass, mock_entry)
+
+    result = await hass.config_entries.options.async_init(mock_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "notifications"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            CONF_NOTIFY_SERVICES: ["notify.phone", "notify.mobile_app_tablet"],
+            CONF_NOTIFY_ENTITIES: ["notify.telegram", "notify.phone"],
+        },
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "duplicate_notify_target"}
+    assert CONF_NOTIFY_ENTITIES not in mock_entry.options
+
+    # Different targets in the two lists are saved.
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            CONF_NOTIFY_SERVICES: ["notify.mobile_app_tablet"],
+            CONF_NOTIFY_ENTITIES: ["notify.telegram", "notify.phone"],
+        },
+    )
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert mock_entry.options[CONF_NOTIFY_SERVICES] == ["notify.mobile_app_tablet"]
+    assert mock_entry.options[CONF_NOTIFY_ENTITIES] == [
+        "notify.telegram",
+        "notify.phone",
+    ]
 
 
 # ---------------------------------------------------------------------------

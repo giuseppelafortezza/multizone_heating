@@ -186,6 +186,13 @@ Every change reloads the integration.
 | Notify entities | — | `notify` entities, used with `notify.send_message`. |
 | Repeat interval | 30 min | Minimum time before the same anomaly is notified again. |
 
+Do not select the same target in both lists (for example `notify.phone` as
+an action and as an entity): every notification would arrive twice, so the
+page refuses to save. Pick only one: the notify entity is the newer method,
+but it shows the title only if the entity supports it; the legacy action
+always shows it. Targets with different names that reach the same device (a
+group, `notify.notify`) are not detected.
+
 ## Entities
 
 Entity names follow the Home Assistant language (English or Italian). Entity

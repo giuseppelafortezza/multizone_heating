@@ -15,7 +15,8 @@
 | 10 | Esiti CI dopo il primo push: categoria nel manifest, `actions/checkout` su Node 24, repository non indicizzato, file locali esclusi, 0.1.1 | ✅ Completata (commit `ca153cb`) |
 | 11 | Nuovi sensori (setpoint, valvola, PdC), schema degli `entity_id` con migrazione, azione che genera la dashboard, icona, 0.1.2 | ✅ Completata (commit `db21de2`) |
 | 12 | Correzioni dopo l'osservazione: surplus mai negativo (12A), setpoint applicato (12B), diagnostica dello stimatore (12C), 0.1.3 | ✅ Completata (commit `ff9b6ce`, `12ae314`, `0bdbb79`, `36df494`) |
-| 13 | Anomalia "non si scalda" con limite fisso di 60 min, salita a +0,2 °C, sensore "Tempo di funzionamento PdC", 0.1.4 | ✅ Completata (in attesa di commit) |
+| 13 | Anomalia "non si scalda" con limite fisso di 60 min, salita a +0,2 °C, sensore "Tempo di funzionamento PdC", 0.1.4 | ✅ Completata (commit `1173512`) |
+| 14 | Pagina Notifiche: rifiuto dello stesso destinatario come azione legacy e come entità | ✅ Completata (in attesa di commit) |
 
 ---
 
@@ -808,3 +809,36 @@ Il limite dell'anomalia era `2 × tempo morto stimato` (sez. 7, `Estimator.no_he
 ### Problemi aperti
 - Invariati rispetto alla Fase 11.
 - **Zone che scaldano molto lentamente**: con la salita a 0,2 °C, una zona che impiega più di 60 minuti a salire di 0,2 °C genera l'anomalia anche se scalda. Da osservare sull'impianto.
+
+---
+
+## Fase 14 — Destinatari di notifica doppi
+
+Segnalazione dell'utente: ogni notifica arrivava due volte, identica. Causa: lo stesso destinatario era selezionato sia tra le azioni di notifica legacy sia tra le entità `notify`; il notifier invia una volta per lista (`notify.<nome>` e poi `notify.send_message`), quindi il comportamento del codice era corretto ma la configurazione lo permetteva senza avvisare.
+
+### Fatto
+- `config_flow.py`: `_validate_notifications` restituisce `{"base": "duplicate_notify_target"}` se un'azione legacy coincide con un'entità selezionata (dopo il controllo sul formato `invalid_notify_service`). Vale per la configurazione iniziale e per le opzioni, che usano la stessa funzione.
+- `strings.json`, `translations/en.json`, `translations/it.json`: errore `duplicate_notify_target` nei blocchi `error` di config e options.
+- `README.md`, `README.it.md`: nota sotto la tabella della pagina Notifiche (non scegliere lo stesso destinatario nelle due liste, quale tenere, limiti del controllo).
+- `docs/REQUIREMENTS.md`: chiarimento 10.38 (sezioni 1–8 invariate).
+- Test in `tests/test_config_flow.py`:
+  - `test_user_flow_full_with_validation`: stesso destinatario nelle due liste → errore, poi destinatari diversi → voce creata;
+  - nuovo `test_options_notifications_duplicate_target`: errore con il doppione in mezzo ad altri destinatari, opzioni non modificate; con destinatari diversi il salvataggio riesce.
+
+### Verifiche
+- `.venv/bin/ruff check .` → pulito; `.venv/bin/ruff format --check .` → pulito.
+- `.venv/bin/pytest` → **191 passed** (190 + 1 nuovo).
+- Nessuna nuova API di Home Assistant: errori del form con la chiave `base`, come `invalid_temperature_order` delle zone.
+
+### Decisioni prese
+- **Errore nel form invece di togliere il doppione all'invio**: una rimozione silenziosa non farebbe capire quale dei due destinatari viene usato.
+- **Errore sulla chiave `base`**: riguarda due campi insieme, quindi compare in cima al form e non sotto uno solo.
+- **Solo nomi identici**: `notify.telefono` come azione e `notify.telefono` come entità. Gruppi, `notify.notify` o servizio ed entità con nomi diversi per lo stesso dispositivo non vengono riconosciuti: servirebbe risolvere gruppi e dispositivi.
+- **Nessuna migrazione e nessun cambio di versione**: le opzioni già salvate con il doppione restano valide (l'invio non cambia) e vanno corrette dall'utente; il controllo scatta al prossimo salvataggio della pagina Notifiche.
+
+### Cosa resta
+- Utente: commit; togliere il destinatario doppio da una delle due liste in Impostazioni → Dispositivi e servizi → Multizone Heating → Configura → Notifiche.
+- Eventuale versione 0.1.5 da decidere con l'utente.
+
+### Problemi aperti
+- Invariati rispetto alla Fase 13.

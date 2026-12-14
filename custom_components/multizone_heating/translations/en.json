@@ -66,7 +66,8 @@
     },
     "error": {
       "hysteresis_too_large": "The hysteresis must be lower than the boost threshold.",
-      "invalid_notify_service": "Notify actions must have the form notify.name (lowercase letters, digits and underscores)."
+      "invalid_notify_service": "Notify actions must have the form notify.name (lowercase letters, digits and underscores).",
+      "duplicate_notify_target": "The same target is selected both as a notify action and as a notify entity: each notification would arrive twice. Keep only one."
     },
     "abort": {
       "single_instance_allowed": "Already configured. Only a single configuration possible."
@@ -145,7 +146,8 @@
     },
     "error": {
       "hysteresis_too_large": "The hysteresis must be lower than the boost threshold.",
-      "invalid_notify_service": "Notify actions must have the form notify.name (lowercase letters, digits and underscores)."
+      "invalid_notify_service": "Notify actions must have the form notify.name (lowercase letters, digits and underscores).",
+      "duplicate_notify_target": "The same target is selected both as a notify action and as a notify entity: each notification would arrive twice. Keep only one."
     }
   },
   "config_subentries": {

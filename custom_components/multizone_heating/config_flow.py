@@ -316,12 +316,16 @@ def _validate_energy(user_input: Mapping[str, Any]) -> dict[str, str]:
 
 
 def _validate_notifications(user_input: Mapping[str, Any]) -> dict[str, str]:
-    """Validate the Notifications page (custom service names)."""
-    if any(
-        not NOTIFY_SERVICE_RE.match(service)
-        for service in user_input.get(CONF_NOTIFY_SERVICES, [])
-    ):
+    """Validate the Notifications page.
+
+    Custom service names must be valid, and a target cannot be both a legacy
+    action and a notify entity: each notification would arrive twice (10.38).
+    """
+    services: list[str] = user_input.get(CONF_NOTIFY_SERVICES, [])
+    if any(not NOTIFY_SERVICE_RE.match(service) for service in services):
         return {CONF_NOTIFY_SERVICES: "invalid_notify_service"}
+    if set(services) & set(user_input.get(CONF_NOTIFY_ENTITIES, [])):
+        return {"base": "duplicate_notify_target"}
     return {}
 
 

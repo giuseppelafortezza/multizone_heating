@@ -196,6 +196,13 @@ Ogni modifica ricarica l'integrazione.
 | Entità di notifica | — | Entità `notify`, usate con `notify.send_message`. |
 | Intervallo di ripetizione | 30 min | Tempo minimo prima di notificare di nuovo la stessa anomalia. |
 
+Non scegliere lo stesso destinatario in tutte e due le liste (per esempio
+`notify.telefono` come azione e come entità): ogni notifica arriverebbe due
+volte, quindi la pagina non salva. Scegline uno solo: l'entità `notify` è il
+metodo più recente, ma mostra il titolo solo se l'entità lo supporta; l'azione
+legacy lo mostra sempre. Destinatari con nomi diversi che arrivano allo stesso
+dispositivo (un gruppo, `notify.notify`) non vengono riconosciuti.
+
 ## Entità
 
 I nomi delle entità seguono la lingua di Home Assistant (italiano o inglese).

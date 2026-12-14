@@ -66,7 +66,8 @@
     },
     "error": {
       "hysteresis_too_large": "L'isteresi deve essere minore della soglia boost.",
-      "invalid_notify_service": "Le azioni di notifica devono avere la forma notify.nome (lettere minuscole, cifre e trattini bassi)."
+      "invalid_notify_service": "Le azioni di notifica devono avere la forma notify.nome (lettere minuscole, cifre e trattini bassi).",
+      "duplicate_notify_target": "Lo stesso destinatario è selezionato sia come azione di notifica sia come entità di notifica: ogni notifica arriverebbe due volte. Tienine solo uno."
     },
     "abort": {
       "single_instance_allowed": "Già configurato. È possibile una sola configurazione."
@@ -145,7 +146,8 @@
     },
     "error": {
       "hysteresis_too_large": "L'isteresi deve essere minore della soglia boost.",
-      "invalid_notify_service": "Le azioni di notifica devono avere la forma notify.nome (lettere minuscole, cifre e trattini bassi)."
+      "invalid_notify_service": "Le azioni di notifica devono avere la forma notify.nome (lettere minuscole, cifre e trattini bassi).",
+      "duplicate_notify_target": "Lo stesso destinatario è selezionato sia come azione di notifica sia come entità di notifica: ogni notifica arriverebbe due volte. Tienine solo uno."
     }
   },
   "config_subentries": {
