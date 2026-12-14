@@ -307,33 +307,60 @@ L'azione **Multizone Heating: Genera dashboard**
 (`multizone_heating.generate_dashboard`) restituisce una dashboard pronta,
 costruita dalla tua configurazione e con gli `entity_id` reali:
 
-1. **Strumenti per sviluppatori → Azioni**, scegli *Multizone Heating: Genera
-   dashboard*, poi **Esegui azione**.
-2. Copia tutta la risposta.
-3. **Impostazioni → Dashboard → Aggiungi dashboard → Nuova dashboard da
-   zero**, aprila, **⋮ → Modifica dashboard → ⋮ → Editor di configurazione
-   grezza**, incolla e salva.
+1. **Impostazioni → Dashboard → Aggiungi dashboard → Nuova dashboard da
+   zero**. Imposta l'**URL** a `dashboard-riscaldamento` (con Home Assistant
+   in inglese: `dashboard-heating`), oppure annota l'URL che scegli.
+2. **Strumenti per sviluppatori → Azioni**, scegli *Multizone Heating: Genera
+   dashboard*, imposta le opzioni (tutte facoltative) ed **Esegui azione**:
 
-La dashboard usa solo le card standard (vista a sezioni, heading, tile,
-gauge, entities) e contiene:
+   | Opzione | Valori | Predefinito |
+   |---|---|---|
+   | Disposizione (`layout`) | `vertical`: le card di ogni sezione una sotto l'altra; `horizontal`: le card affiancate, ogni sezione occupa tutta la larghezza | `vertical` |
+   | Stile (`style`) | `native`: card standard `vertical-stack` / `horizontal-stack`; `stack_in_card`: ogni sezione in un'unica card senza bordi interni | `native` |
+   | URL della dashboard (`dashboard_url`) | URL del passo 1, usato dai pulsanti **Stimatore** (lettere minuscole, cifre, `_` e almeno un `-`) | `dashboard-` + titolo della dashboard |
 
-- **Sistema**: stato, Controllo attivo (tocca per attivarlo o disattivarlo),
-  pompa di calore accesa, tempo di funzionamento PdC, tempo minimo residuo,
-  accensioni di oggi;
-- **Fotovoltaico** (solo con il sensore di rete): surplus filtrato, boost
-  attivo, boost disponibile, bloccato da, attesa residua all'avvio, zone in
-  boost;
-- **una sezione per zona**: temperatura attuale; setpoint applicato con la
-  sorgente (termostato o boost); distanza dal setpoint come
-  gauge da −3 a +3 °C (blu sotto, verde tra le soglie di aggancio e di
-  rilascio che hai configurato, rosso sopra); setpoint, richiesta naturale,
-  forzata, ragione forzatura, valvola aperta; le stime dei 7 giorni con lo
-  stato dello stimatore e l'esito dell'ultima accensione;
-- **Mansarda** (solo se configurata): le stime e lo stato dello stimatore dei
-  suoi termostati.
+3. Copia tutta la risposta, apri la dashboard, **⋮ → Modifica dashboard → ⋮ →
+   Editor di configurazione grezza**, incolla e salva.
+
+Esempio in modalità YAML:
+
+```yaml
+action: multizone_heating.generate_dashboard
+data:
+  layout: horizontal
+  style: stack_in_card
+  dashboard_url: dashboard-riscaldamento
+```
+
+Lo stile **Stack in card** richiede la card personalizzata
+[vertical-stack-in-card](https://github.com/ofekashery/vertical-stack-in-card)
+(HACS → Frontend). Senza, la dashboard mostra "Custom element doesn't
+exist". Lo stile nativo non richiede nulla.
+
+Ogni sezione è un'unica card stack con il titolo della sezione:
+
+- **Sistema**: stato; Controllo attivo (tocca per attivarlo o disattivarlo)
+  e pompa di calore accesa affiancati; tempo di funzionamento PdC, tempo
+  minimo residuo, accensioni di oggi;
+- **Fotovoltaico** (solo con il sensore di rete): surplus filtrato e boost
+  attivo affiancati; boost disponibile, bloccato da, attesa residua
+  all'avvio, zone in boost;
+- **una sezione per zona**: temperatura attuale e setpoint applicato con la
+  sorgente (termostato o boost) affiancati; distanza dal setpoint come gauge
+  da −3 a +3 °C (blu sotto, verde tra le soglie di aggancio e di rilascio che
+  hai configurato, rosso sopra); setpoint, richiesta naturale, forzata,
+  ragione forzatura, valvola aperta; il pulsante **Stimatore**;
+- **Mansarda** (solo se configurata): il pulsante **Stimatore**.
+
+Il pulsante **Stimatore** apre una subview (nascosta dalla barra in alto, con
+la freccia indietro) con le stime dei 7 giorni, lo stato dello stimatore e
+l'esito dell'ultima accensione della zona, o dei termostati della mansarda.
+Se il pulsante apre una pagina vuota, l'URL della dashboard non corrisponde
+a `dashboard_url`: rilancia l'azione con l'URL giusto.
 
 I titoli sono nella lingua di Home Assistant; le entità disabilitate non
-compaiono. Rilancia l'azione dopo aver aggiunto o tolto una zona.
+compaiono (una zona con tutte le stime disabilitate non ha il pulsante
+Stimatore). Rilancia l'azione dopo aver aggiunto o tolto una zona.
 
 ## Notifiche
 

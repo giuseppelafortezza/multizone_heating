@@ -16,7 +16,8 @@
 | 11 | Nuovi sensori (setpoint, valvola, PdC), schema degli `entity_id` con migrazione, azione che genera la dashboard, icona, 0.1.2 | ✅ Completata (commit `db21de2`) |
 | 12 | Correzioni dopo l'osservazione: surplus mai negativo (12A), setpoint applicato (12B), diagnostica dello stimatore (12C), 0.1.3 | ✅ Completata (commit `ff9b6ce`, `12ae314`, `0bdbb79`, `36df494`) |
 | 13 | Anomalia "non si scalda" con limite fisso di 60 min, salita a +0,2 °C, sensore "Tempo di funzionamento PdC", 0.1.4 | ✅ Completata (commit `1173512`) |
-| 14 | Pagina Notifiche: rifiuto dello stesso destinatario come azione legacy e come entità | ✅ Completata (in attesa di commit) |
+| 14 | Pagina Notifiche: rifiuto dello stesso destinatario come azione legacy e come entità | ✅ Completata (commit `4de9ecd`) |
+| 15 | Dashboard: una card stack per sezione, pulsante Stimatore con subview, opzioni `layout` / `style` / `dashboard_url`, 0.1.5 | ✅ Completata (in attesa di commit) |
 
 ---
 
@@ -837,8 +838,59 @@ Segnalazione dell'utente: ogni notifica arrivava due volte, identica. Causa: lo 
 - **Nessuna migrazione e nessun cambio di versione**: le opzioni già salvate con il doppione restano valide (l'invio non cambia) e vanno corrette dall'utente; il controllo scatta al prossimo salvataggio della pagina Notifiche.
 
 ### Cosa resta
-- Utente: commit; togliere il destinatario doppio da una delle due liste in Impostazioni → Dispositivi e servizi → Multizone Heating → Configura → Notifiche.
-- Eventuale versione 0.1.5 da decidere con l'utente.
+- Utente: commit; togliere il destinatario doppio da una delle due liste in Impostazioni → Dispositivi e servizi → Multizone Heating → Configura → Notifiche. *(Committato dall'utente: `4de9ecd`.)*
+- Eventuale versione 0.1.5 da decidere con l'utente. *(Decisa: 0.1.5 con la Fase 15.)*
 
 ### Problemi aperti
 - Invariati rispetto alla Fase 13.
+
+---
+
+## Fase 15 — Dashboard con card stack, layout e stile (versione 0.1.5)
+
+Richiesta dell'utente: ogni zona come un'unica card stack (esempio fornito: `vertical-stack` con titolo, tile affiancate in un `horizontal-stack`, gauge, entities, pulsante), il pulsante apre lo stimatore; parametro per la disposizione verticale (predefinita) o orizzontale; parametro per lo stile nativo (predefinito) o `custom:vertical-stack-in-card`.
+
+Risposte dell'utente al piano: pulsante verso una subview con `dashboard_url` come parametro (B2); nome "Stimatore"; uniformare tutte le sezioni; "orizzontale" = card esterna orizzontale; con `stack_in_card` anche le righe interne diventano `custom:vertical-stack-in-card` con `horizontal: true`; versione 0.1.5.
+
+### Fatto
+- `dashboard.py`:
+  - ogni sezione è `{"type": "grid", "cards": [stack con titolo]}`, senza heading; `stack()` sceglie il tipo in base a layout e stile; `side_by_side()` mette le tile in una riga (una tile sola resta com'è);
+  - zona: riga di tile (temperatura, setpoint applicato con `state_content`), gauge, entities, pulsante Stimatore; Sistema: stato, riga Controllo attivo + PdC accesa, righe; Fotovoltaico: riga surplus + boost attivo, righe; Mansarda: pulsante Stimatore;
+  - `estimator_button()` crea la subview (`estimator-<nome>` univoco, `subview: true`, `back_path`, vista a sezioni con la card delle stime) e il pulsante (`button`, `show_name: true`, `show_icon: false`, `tap_action` `navigate`); niente pulsante né subview senza stime abilitate;
+  - layout orizzontale: card esterna orizzontale e `column_span: 4` sulla sezione;
+  - azione con schema `layout` / `style` (`probatio.In`, con valori predefiniti) e `dashboard_url` facoltativo: spazi e `/` iniziali e finali tolti, URL non valido → `ServiceValidationError` `invalid_dashboard_url`; predefinito `dashboard-<titolo>` (`default_dashboard_url`).
+- `services.yaml`: campi `layout` e `style` (selettori `select` con `translation_key`) e `dashboard_url` (testo).
+- `strings.json`, `translations/en.json`, `translations/it.json`: `dashboard_estimator` ("Estimator" / "Stimatore"), `dashboard_estimator_view` (titolo della subview), eccezione `invalid_dashboard_url`, `selector` `dashboard_layout` / `dashboard_style`, nomi e descrizioni dei campi dell'azione.
+- `README.md`, `README.it.md`: sezione Dashboard riscritta (URL della dashboard, tabella delle opzioni, esempio YAML, prerequisito di `vertical-stack-in-card`, contenuto delle sezioni e delle subview).
+- `docs/REQUIREMENTS.md`: chiarimento 10.39 (modifica 10.29; sezioni 1–8 invariate).
+- Versione **0.1.5** in `manifest.json` e `pyproject.toml`.
+- Test in `tests/test_dashboard.py` (riscritto per la nuova struttura, 14 casi in più):
+  - default verticale e nativo: titoli e tipi delle stack, id e ordine delle entità, riga di tile, gauge, righe, pulsante, subview di zone e mansarda (percorsi, titolo, `back_path`, stime, stato ed esito);
+  - le 4 combinazioni di `layout` e `style` (tipo della card esterna e delle righe, `column_span`, stessi contenuti e stesse subview del default);
+  - `dashboard_url`: predefinito italiano dal titolo, URL personalizzato con spazi e `/`, stringa vuota = predefinito; 4 URL non validi;
+  - layout, stile o campo sconosciuti rifiutati dallo schema;
+  - zona senza stime abilitate: niente pulsante né subview;
+  - `services.yaml` letto da HA: campi, valori predefiniti, selettori e traduzioni delle opzioni;
+  - test esistenti (italiano, entità rinominate e disabilitate, voce non caricata) adattati.
+
+### Verifiche
+- `.venv/bin/ruff check .` → pulito; `.venv/bin/ruff format --check .` → pulito.
+- `.venv/bin/pytest` → **205 passed** (191 + 14 nuovi).
+- Documentazione di HA verificata: `vertical-stack` / `horizontal-stack` (`title`, `cards`); card `button` (`name`, `show_name`, `show_icon`, `tap_action`; senza entità il nome compare solo se impostato); azione `navigate` (`navigation_path`); viste `subview` e `back_path`; sezioni `column_span` (limitato da `max_columns`); `custom:vertical-stack-in-card` (`title`, `cards`, `horizontal`). Selettori `select` con `translation_key` e campi dell'azione verificati sul codice di HA installato (`helpers/selector.py`, `helpers/service.py`).
+
+### Decisioni prese
+- **URL predefinito `dashboard-<titolo>`**: la documentazione di HA non dice come viene proposto l'URL di una nuova dashboard, quindi il README chiede di impostarlo esplicitamente (o di passare `dashboard_url`).
+- **Titolo nella stack, niente heading**: come nell'esempio dell'utente; le stack accettano `title`.
+- **Titolo della subview tradotto come modello** (`Estimator – {subject}`): evita il trattino lungo nel codice (ruff RUF001) e resta traducibile.
+- **Pulsante senza icona** (`show_icon: false`), come nell'esempio; il nome è sempre impostato perché senza entità la card non ne mostrerebbe uno.
+- **Una tile sola non va in una riga**: se una delle due tile è disabilitata, resta da sola senza stack.
+- **Valori non validi di `layout` / `style` rifiutati dallo schema** (messaggio standard di HA): dall'interfaccia sono selettori, quindi solo da YAML si può sbagliare; l'URL invece è testo libero e ha un errore tradotto.
+- **Nessuna migrazione**: nessun cambio a configurazione, entità o dati salvati; basta rigenerare la dashboard.
+
+### Cosa resta
+- Utente: commit, push, release/tag `v0.1.5`.
+- Dopo l'aggiornamento: riavviare HA, creare (o rinominare) la dashboard con l'URL `dashboard-riscaldamento` o passare `dashboard_url`, rigenerarla e provare il pulsante Stimatore e la freccia indietro della subview. Con `stack_in_card`, installare prima `vertical-stack-in-card` da HACS.
+
+### Problemi aperti
+- Invariati rispetto alla Fase 13.
+- **Layout orizzontale su schermi stretti**: su telefono la sezione è larga una colonna e le card affiancate restano strette (la `column_span` è limitata dalla larghezza dello schermo). Da provare sull'impianto.

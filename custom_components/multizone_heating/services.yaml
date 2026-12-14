@@ -1,1 +1,22 @@
 generate_dashboard:
+  fields:
+    layout:
+      default: vertical
+      selector:
+        select:
+          translation_key: dashboard_layout
+          options:
+            - vertical
+            - horizontal
+    style:
+      default: native
+      selector:
+        select:
+          translation_key: dashboard_style
+          options:
+            - native
+            - stack_in_card
+    dashboard_url:
+      example: dashboard-heating
+      selector:
+        text:

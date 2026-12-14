@@ -296,7 +296,9 @@
     "dashboard_title": "Riscaldamento",
     "dashboard_system": "Sistema",
     "dashboard_pv": "Fotovoltaico",
-    "dashboard_estimates": "Stime (media 7 giorni)"
+    "dashboard_estimates": "Stime (media 7 giorni)",
+    "dashboard_estimator": "Stimatore",
+    "dashboard_estimator_view": "Stimatore – {subject}"
   },
   "entity": {
     "binary_sensor": {
@@ -646,12 +648,43 @@
   "exceptions": {
     "not_loaded": {
       "message": "Multizone Heating non è caricata: aggiungi o abilita prima l'integrazione."
+    },
+    "invalid_dashboard_url": {
+      "message": "\"{url}\" non è un URL di dashboard valido: usa lettere minuscole, cifre, \"_\" e almeno un \"-\" (per esempio dashboard-riscaldamento)."
+    }
+  },
+  "selector": {
+    "dashboard_layout": {
+      "options": {
+        "vertical": "Verticale",
+        "horizontal": "Orizzontale"
+      }
+    },
+    "dashboard_style": {
+      "options": {
+        "native": "Nativo",
+        "stack_in_card": "Stack in card (card personalizzata)"
+      }
     }
   },
   "services": {
     "generate_dashboard": {
       "name": "Genera dashboard",
-      "description": "Restituisce una dashboard pronta con le entità di Multizone Heating (sistema, fotovoltaico, zone e mansarda). Copia la risposta nell'editor di configurazione grezza di una nuova dashboard. Rilanciala dopo aver aggiunto o tolto una zona."
+      "description": "Restituisce una dashboard pronta con le entità di Multizone Heating (sistema, fotovoltaico, zone e mansarda). Copia la risposta nell'editor di configurazione grezza di una nuova dashboard. Rilanciala dopo aver aggiunto o tolto una zona.",
+      "fields": {
+        "layout": {
+          "name": "Disposizione",
+          "description": "Verticale: le card di ogni sezione una sotto l'altra. Orizzontale: le card affiancate, ogni sezione occupa tutta la larghezza."
+        },
+        "style": {
+          "name": "Stile",
+          "description": "Nativo: card stack standard. Stack in card: ogni sezione in un'unica card senza bordi interni; richiede la card personalizzata vertical-stack-in-card (HACS)."
+        },
+        "dashboard_url": {
+          "name": "URL della dashboard",
+          "description": "URL della dashboard in cui incolli la risposta, usato dai pulsanti Stimatore. Predefinito: dashboard- seguito dal titolo della dashboard (dashboard-riscaldamento)."
+        }
+      }
     }
   }
 }

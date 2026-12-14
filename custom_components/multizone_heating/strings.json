@@ -296,7 +296,9 @@
     "dashboard_title": "Heating",
     "dashboard_system": "System",
     "dashboard_pv": "Photovoltaics",
-    "dashboard_estimates": "Estimates (7-day average)"
+    "dashboard_estimates": "Estimates (7-day average)",
+    "dashboard_estimator": "Estimator",
+    "dashboard_estimator_view": "Estimator – {subject}"
   },
   "entity": {
     "binary_sensor": {
@@ -646,12 +648,43 @@
   "exceptions": {
     "not_loaded": {
       "message": "Multizone Heating is not loaded: add or enable the integration first."
+    },
+    "invalid_dashboard_url": {
+      "message": "\"{url}\" is not a valid dashboard URL: use lowercase letters, digits, \"_\" and at least one \"-\" (for example dashboard-heating)."
+    }
+  },
+  "selector": {
+    "dashboard_layout": {
+      "options": {
+        "vertical": "Vertical",
+        "horizontal": "Horizontal"
+      }
+    },
+    "dashboard_style": {
+      "options": {
+        "native": "Native",
+        "stack_in_card": "Stack in card (custom card)"
+      }
     }
   },
   "services": {
     "generate_dashboard": {
       "name": "Generate dashboard",
-      "description": "Returns a ready-made dashboard with the entities of Multizone Heating (system, photovoltaics, zones and attic). Copy the response into the raw configuration editor of a new dashboard. Run it again after adding or removing a zone."
+      "description": "Returns a ready-made dashboard with the entities of Multizone Heating (system, photovoltaics, zones and attic). Copy the response into the raw configuration editor of a new dashboard. Run it again after adding or removing a zone.",
+      "fields": {
+        "layout": {
+          "name": "Layout",
+          "description": "Vertical: the cards of each section one below the other. Horizontal: the cards side by side, each section spans the whole width."
+        },
+        "style": {
+          "name": "Style",
+          "description": "Native: standard stack cards. Stack in card: each section in a single card without inner borders; needs the custom card vertical-stack-in-card (HACS)."
+        },
+        "dashboard_url": {
+          "name": "Dashboard URL",
+          "description": "URL of the dashboard where you paste the response, used by the Estimator buttons. Default: dashboard- followed by the dashboard title (dashboard-heating)."
+        }
+      }
     }
   }
 }

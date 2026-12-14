@@ -295,31 +295,59 @@ The action **Multizone Heating: Generate dashboard**
 (`multizone_heating.generate_dashboard`) returns a ready-made dashboard built
 from your configuration and the real entity ids:
 
-1. **Developer tools → Actions**, choose *Multizone Heating: Generate
-   dashboard*, then **Perform action**.
-2. Copy the whole response.
-3. **Settings → Dashboards → Add dashboard → New dashboard from scratch**,
-   open it, **⋮ → Edit dashboard → ⋮ → Raw configuration editor**, paste
-   and save.
+1. **Settings → Dashboards → Add dashboard → New dashboard from scratch**.
+   Set the **URL** to `dashboard-heating` (with Home Assistant in Italian:
+   `dashboard-riscaldamento`), or note the URL you choose.
+2. **Developer tools → Actions**, choose *Multizone Heating: Generate
+   dashboard*, set the options (all optional) and **Perform action**:
 
-The dashboard uses only the standard cards (sections view, heading, tile,
-gauge, entities) and contains:
+   | Option | Values | Default |
+   |---|---|---|
+   | Layout (`layout`) | `vertical`: the cards of each section one below the other; `horizontal`: the cards side by side, each section spans the whole width | `vertical` |
+   | Style (`style`) | `native`: standard `vertical-stack` / `horizontal-stack` cards; `stack_in_card`: each section in a single card without inner borders | `native` |
+   | Dashboard URL (`dashboard_url`) | URL of step 1, used by the **Estimator** buttons (lowercase letters, digits, `_` and at least one `-`) | `dashboard-` + dashboard title |
 
-- **System**: state, Control active (tap to toggle), heat pump on, heat pump
-  running time, minimum run time remaining, starts today;
-- **Photovoltaics** (only with a grid sensor): filtered surplus, boost
-  active, boost available, blocked by, start delay remaining, zones in boost;
-- **one section per zone**: current temperature; applied setpoint with its
-  source (thermostat or boost); distance from the setpoint
+3. Copy the whole response, open the dashboard, **⋮ → Edit dashboard → ⋮ →
+   Raw configuration editor**, paste and save.
+
+Example in YAML mode:
+
+```yaml
+action: multizone_heating.generate_dashboard
+data:
+  layout: horizontal
+  style: stack_in_card
+  dashboard_url: dashboard-heating
+```
+
+The **Stack in card** style needs the custom card
+[vertical-stack-in-card](https://github.com/ofekashery/vertical-stack-in-card)
+(HACS → Frontend). Without it the dashboard shows "Custom element doesn't
+exist". The native style needs nothing.
+
+Every section is a single stack card with the section title:
+
+- **System**: state; Control active (tap to toggle) and heat pump on side by
+  side; heat pump running time, minimum run time remaining, starts today;
+- **Photovoltaics** (only with a grid sensor): filtered surplus and boost
+  active side by side; boost available, blocked by, start delay remaining,
+  zones in boost;
+- **one section per zone**: current temperature and applied setpoint with
+  its source (thermostat or boost) side by side; distance from the setpoint
   as a gauge from −3 to +3 °C (blue below, green between the engage and
   release thresholds you configured, red above); setpoint, natural demand,
-  forced, forcing reason, valve open; the 7-day estimates with the estimator
-  state and the outcome of the last run;
-- **Attic** (only if configured): the estimates and the estimator state of
-  its thermostats.
+  forced, forcing reason, valve open; the **Estimator** button;
+- **Attic** (only if configured): the **Estimator** button.
 
-Titles are in the Home Assistant language; disabled entities are left out.
-Run the action again after adding or removing a zone.
+The **Estimator** button opens a subview (hidden from the top bar, with a
+back arrow) with the 7-day estimates, the estimator state and the outcome of
+the last run of the zone, or of the attic thermostats. If the button opens
+an empty page, the dashboard URL does not match `dashboard_url`: run the
+action again with the right URL.
+
+Titles are in the Home Assistant language; disabled entities are left out (a
+zone with all estimates disabled has no Estimator button). Run the action
+again after adding or removing a zone.
 
 ## Notifications
 
